@@ -110,7 +110,7 @@ export default function LoginPage() {
         />
 
         <p className="relative text-xs font-medium uppercase tracking-[0.25em] text-white/90">
-          TyrePro
+          TyrePro by Serendib Pulse
         </p>
 
         <div className="relative">
