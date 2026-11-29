@@ -126,7 +126,7 @@ export default function LoginPage() {
       </aside>
 
       {/* Form side */}
-      <main className="relative flex flex-1 flex-col overflow-hidden bg-[#F7F8FC] px-6 py-8 sm:px-10">
+      <main className="relative flex flex-1 flex-col overflow-hidden bg-[#F7F8FC] px-6 py-5 sm:px-10 sm:py-6">
 
         {/* Faint tyre-ring watermark (desktop only) */}
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -right-40 hidden opacity-[0.05] lg:block">
@@ -136,7 +136,7 @@ export default function LoginPage() {
           <LogoMark size={360} />
         </div>
 
-        <div className="relative z-10 flex flex-1 flex-col items-center justify-center py-6">
+        <div className="relative z-10 flex flex-1 flex-col items-center justify-center py-3">
 
           {/* Logo above the card (desktop only, phones show it in the strip) */}
           <div className="mb-8 hidden lg:block">
@@ -241,35 +241,27 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <footer className="relative z-10 mt-8 text-center">
+        <footer className="relative z-10 mt-3 shrink-0 text-center leading-tight">
 
-          {/* Product branding */}
-          <div className="flex flex-col items-center gap-1">
-            <p className="text-sm font-semibold tracking-tight text-gray-800">
-              PulseCore
-            </p>
+          <p className="text-xs font-semibold text-gray-700">
+            PulseCore
+            <span className="mx-1.5 font-normal text-gray-500">
+              · The core of your business.
+            </span>
+          </p>
 
-            <p className="text-xs text-gray-500">
-              The core of your business.
-            </p>
+          <p className="mt-1 text-[11px] text-gray-500">
+            A unified business management platform by{" "}
+            <span className="font-medium text-gray-600">
+              Serendib Pulse
+            </span>
+          </p>
 
-            <p className="mt-0.5 text-[11px] text-gray-400">
-              A unified business management platform
-              <span className="mx-1">·</span>
-              <span className="font-medium text-gray-500">
-                Serendib Pulse
-              </span>
-            </p>
-          </div>
-
-          {/* Business copyright */}
-          <div className="mt-5 border-t border-gray-200/80 pt-3">
-            <p className="text-[11px] leading-relaxed text-gray-400">
-              &copy; {new Date().getFullYear()} Dilshan Enterprises
-              <span className="mx-1.5">·</span>
-              Authorized CEAT Tyre Dealer, Anuradhapura
-            </p>
-          </div>
+          <p className="mt-2 text-[10px] text-gray-400">
+            &copy; {new Date().getFullYear()} Dilshan Enterprises
+            <span className="mx-1">·</span>
+            Authorized CEAT Tyre Dealer, Anuradhapura
+          </p>
 
         </footer>
       </main>
