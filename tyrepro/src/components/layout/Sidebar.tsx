@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 /* Sidebar look. Change these values to adjust the background. */
 
-const SIDEBAR_IMAGE = "/ceat-dilshan-banner.png";
+const SIDEBAR_IMAGE = "Images/ceat-dilshan-banner.png";
 const SIDEBAR_COLOR = "#100c5f";
 const SIDEBAR_RGB = "16, 12, 95";
 // 1 hides the picture. 0.88 keeps a soft picture and clear menu text.

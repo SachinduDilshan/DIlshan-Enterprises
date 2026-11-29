@@ -63,10 +63,9 @@ export default function LoginPage() {
   }
 
   const inputClass = (invalid: boolean) =>
-    `h-11 w-full rounded-lg border bg-white px-3 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 sm:text-sm ${
-      invalid
-        ? "border-red-400 focus:border-red-500 focus:ring-red-100"
-        : "border-gray-300 focus:border-brand-500 focus:ring-brand-100"
+    `h-11 w-full rounded-lg border bg-white px-3 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 sm:text-sm ${invalid
+      ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+      : "border-gray-300 focus:border-brand-500 focus:ring-brand-100"
     }`;
 
   return (
@@ -110,13 +109,13 @@ export default function LoginPage() {
         />
 
         <p className="relative text-xs font-medium uppercase tracking-[0.25em] text-white/90">
-          TyrePro by Serendib Pulse
+          PulseCore by Serendib Pulse
         </p>
 
         <div className="relative">
           <p className="text-3xl font-semibold tracking-tight xl:text-4xl">Dealership management</p>
           <p className="mt-2 text-sm text-white/85">
-            CEAT tyre dealer, Anuradhapura, Sri Lanka
+            Authorized CEAT Tyre Dealer, Anuradhapura, Sri Lanka
           </p>
           <ul className="mt-8 grid grid-cols-2 gap-x-8 gap-y-3 border-t border-white/25 pt-6 text-sm text-white/90">
             {FEATURES.map(f => (
@@ -242,8 +241,36 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <footer className="relative z-10 text-center text-xs text-gray-600">
-          &copy; {new Date().getFullYear()} Dilshan Enterprises &middot; Authorized CEAT Tyre Dealer, Anuradhapura
+        <footer className="relative z-10 mt-8 text-center">
+
+          {/* Product branding */}
+          <div className="flex flex-col items-center gap-1">
+            <p className="text-sm font-semibold tracking-tight text-gray-800">
+              PulseCore
+            </p>
+
+            <p className="text-xs text-gray-500">
+              The core of your business.
+            </p>
+
+            <p className="mt-0.5 text-[11px] text-gray-400">
+              A unified business management platform
+              <span className="mx-1">·</span>
+              <span className="font-medium text-gray-500">
+                Serendib Pulse
+              </span>
+            </p>
+          </div>
+
+          {/* Business copyright */}
+          <div className="mt-5 border-t border-gray-200/80 pt-3">
+            <p className="text-[11px] leading-relaxed text-gray-400">
+              &copy; {new Date().getFullYear()} Dilshan Enterprises
+              <span className="mx-1.5">·</span>
+              Authorized CEAT Tyre Dealer, Anuradhapura
+            </p>
+          </div>
+
         </footer>
       </main>
     </div>
