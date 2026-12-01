@@ -360,28 +360,39 @@ export default function InvoicesPage() {
         />
       </div>
 
-      {/* Status pills */}
-      <div
-        className="scrollbar-none -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0"
-        role="group"
-        aria-label="Filter by status"
-      >
-        {STATUS_FILTERS.map(f => (
-          <button
-            key={f.value}
-            type="button"
-            aria-pressed={statusFilter === f.value}
-            onClick={() => setStatusFilter(f.value)}
-            className={cn(
-              "inline-flex h-10 flex-shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition-colors",
-              statusFilter === f.value
-                ? "border-brand-600 bg-brand-600 text-white"
-                : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
-            )}
-          >
-            {f.label}
-          </button>
-        ))}
+      {/* Status tabs */}
+      <div className="mb-6 border-b border-gray-200">
+        <div
+          role="tablist"
+          aria-label="Invoice views"
+          className="scrollbar-none -mb-px flex gap-1 overflow-x-auto"
+        >
+          {([
+            { value: "", label: "All", count: monthRows.length },
+            { value: "confirmed", label: "Confirmed", count: monthRows.filter(r => r.status === "confirmed").length },
+            { value: "delivered", label: "Delivered", count: monthRows.filter(r => r.status === "delivered").length },
+            { value: "cancelled", label: "Cancelled", count: monthRows.filter(r => r.status === "cancelled").length },
+          ] as { value: string; label: string; count: number }[]).map(f => (
+            <button
+              key={f.value}
+              type="button"
+              role="tab"
+              aria-selected={statusFilter === f.value}
+              onClick={() => setStatusFilter(f.value)}
+              className={cn(
+                "flex flex-shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-medium transition-colors",
+                statusFilter === f.value
+                  ? "border-brand-600 text-gray-900"
+                  : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-800"
+              )}
+            >
+              {f.label}
+              <span className="rounded-full bg-gray-100 px-1.5 text-xs tabular-nums text-gray-600">
+                {f.count}
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {error && (
