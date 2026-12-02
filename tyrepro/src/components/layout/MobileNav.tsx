@@ -10,49 +10,73 @@ import {
   Grid2x2, X, Store,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { NAV_COLOR } from "@/lib/theme";
+import { cn } from "@/lib/utils";
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: React.ElementType;
+  roles: string[];
+  badge?: string;
+}
+
+const TABS: NavItem[] = [
+  { href: "/dashboard",           label: "Home",     icon: LayoutDashboard, roles: ["admin", "sales_rep", "driver"] },
+  { href: "/dashboard/invoices",  label: "Invoice",  icon: FileText,        roles: ["admin", "sales_rep"] },
+  { href: "/dashboard/inventory", label: "Stock",    icon: Package,         roles: ["admin", "sales_rep"] },
+  { href: "/dashboard/dispatch",  label: "Dispatch", icon: Truck,           roles: ["admin", "sales_rep", "driver"], badge: "Soon" },
+];
+
+const MORE_ITEMS: NavItem[] = [
+  { href: "/dashboard/shops",      label: "Shops",    icon: Store,         roles: ["admin", "sales_rep"] },
+  { href: "/dashboard/cheques",    label: "Cheques",  icon: CalendarClock, roles: ["admin", "sales_rep"] },
+  { href: "/dashboard/uc-returns", label: "Returns",  icon: RotateCcw,     roles: ["admin", "sales_rep"] },
+  { href: "/dashboard/reports",    label: "Reports",  icon: BarChart3,     roles: ["admin", "sales_rep"] },
+  { href: "/dashboard/settings",   label: "Settings", icon: Settings,      roles: ["admin"] },
+];
 
 export function MobileNav() {
-  const pathname    = usePathname();
+  const pathname = usePathname();
   const { appUser } = useAuth();
-  const role        = appUser?.role ?? "sales_rep";
-  const [mounted, setMounted]     = useState(false);
-  const [isMobile, setIsMobile]   = useState(false);
-  const [moreOpen, setMoreOpen]   = useState(false);
+  const role = appUser?.role ?? "sales_rep";
+
+  const [mounted, setMounted] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     setMounted(true);
-
     function checkMobile() {
       setIsMobile(window.innerWidth < 768);
     }
     checkMobile();
     window.addEventListener("resize", checkMobile);
-    return () => {
-      window.removeEventListener("resize", checkMobile);
-    };
+    return () => window.removeEventListener("resize", checkMobile);
   }, []);
 
-  const tabs = [
-    { href: "/dashboard",           label: "Home",    icon: LayoutDashboard, roles: ["admin","sales_rep","driver"] },
-    { href: "/dashboard/invoices",  label: "Invoice", icon: FileText,        roles: ["admin","sales_rep"]          },
-    { href: "/dashboard/inventory", label: "Stock",   icon: Package,         roles: ["admin","sales_rep"]          },
-    { href: "/dashboard/dispatch",  label: "Dispatch (Coming Soon)",icon: Truck,           roles: ["admin","sales_rep","driver"] },
-  ].filter(t => t.roles.includes(role));
+  // Close the More sheet whenever the page changes
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
 
-  const moreItems = [
-    { href: "/dashboard/shops",      label: "Shops",      icon: Store,         roles: ["admin","sales_rep"] },
-    { href: "/dashboard/cheques",    label: "Cheques",    icon: CalendarClock, roles: ["admin","sales_rep"] },
-    { href: "/dashboard/uc-returns", label: "Returns", icon: RotateCcw,     roles: ["admin","sales_rep"] },
-    { href: "/dashboard/reports",    label: "Reports",    icon: BarChart3,     roles: ["admin","sales_rep"] },
-    { href: "/dashboard/settings",   label: "Settings",   icon: Settings,      roles: ["admin"]             },
-  ].filter(t => t.roles.includes(role));
+  // While the sheet is open: Escape closes it and the page behind does not scroll
+  useEffect(() => {
+    if (!moreOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMoreOpen(false);
+    }
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = overflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
 
-  const hasMore    = moreItems.length > 0;
-  const moreActive = moreItems.some(m =>
-    m.href === "/dashboard"
-      ? pathname === m.href
-      : pathname === m.href || pathname.startsWith(m.href + "/")
-  );
+  const tabs = TABS.filter(t => t.roles.includes(role));
+  const moreItems = MORE_ITEMS.filter(t => t.roles.includes(role));
 
   function isActive(href: string) {
     return href === "/dashboard"
@@ -60,122 +84,119 @@ export function MobileNav() {
       : pathname === href || pathname.startsWith(href + "/");
   }
 
+  const moreActive = moreItems.some(m => isActive(m.href));
+
   if (!mounted || !isMobile) return null;
+
+  const tabBase =
+    "relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 px-1 pb-1.5 pt-2 text-[10px] font-medium transition-colors";
 
   return createPortal(
     <>
-      {/* Bottom nav bar */}
-      <div style={{
-        position:   "fixed",
-        bottom:     0,
-        left:       0,
-        right:      0,
-        zIndex:     9999,
-        background: "#100c5f",
-        borderTop:  "0.5px solid #e5e7eb",
-        display:    "flex",
-        alignItems: "stretch",
-      }}>
-        {tabs.map(({ href, label, icon: Icon }) => {
+      {/* Bottom bar */}
+      <nav
+        aria-label="Main navigation"
+        className="fixed inset-x-0 bottom-0 z-[9999] flex items-stretch border-t border-white/10"
+        style={{ backgroundColor: NAV_COLOR, paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        {tabs.map(({ href, label, icon: Icon, badge }) => {
           const active = isActive(href);
           return (
-            <Link key={href} href={href} style={{ flex: 1, textDecoration: "none" }}
-              onClick={() => setMoreOpen(false)}>
-              <div style={{
-                display:        "flex",
-                flexDirection:  "column",
-                alignItems:     "center",
-                justifyContent: "center",
-                gap:            "3px",
-                padding:        "8px 0 10px",
-                color:          active ? "#9f9af8" : "#a7acb4",
-                fontSize:       "10px",
-                fontWeight:     500,
-              }}>
-                <Icon style={{ width: 20, height: 20 }} />
-                {label}
-              </div>
+            <Link
+              key={href}
+              href={href}
+              onClick={() => setMoreOpen(false)}
+              aria-current={active ? "page" : undefined}
+              className={cn(tabBase, active ? "bg-white/35 text-white" : "text-white/55 active:bg-white/20")}
+            >
+              {active && (
+                <span aria-hidden="true" className="absolute inset-x-3 top-0 h-0.5 rounded-b bg-indigo-300" />
+              )}
+              <span className="relative">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+                {badge && (
+                  <span
+                    className="absolute -right-6 -top-1.5 rounded px-1 text-[8px] font-bold leading-3 bg-indigo-300"
+                    style={{ color: NAV_COLOR }}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </span>
+              {label}
             </Link>
           );
         })}
 
-        {hasMore && (
+        {moreItems.length > 0 && (
           <button
+            type="button"
             onClick={() => setMoreOpen(v => !v)}
-            style={{
-              flex:           1,
-              display:        "flex",
-              flexDirection:  "column",
-              alignItems:     "center",
-              justifyContent: "center",
-              gap:            "3px",
-              padding:        "8px 0 10px",
-              color:          moreActive || moreOpen ? "#6f68f7" : "#9ca3af",
-              fontSize:       "10px",
-              fontWeight:     500,
-              border:         "none",
-              background:     "transparent",
-              cursor:         "pointer",
-            }}
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+            className={cn(
+              tabBase,
+              moreActive || moreOpen ? "bg-white/35 text-white" : "text-white/55 active:bg-white/20"
+            )}
           >
-            <Grid2x2 style={{ width: 20, height: 20 }} />
+            {(moreActive || moreOpen) && (
+              <span aria-hidden="true" className="absolute inset-x-3 top-0 h-0.5 rounded-b bg-indigo-300" />
+            )}
+            <Grid2x2 className="h-5 w-5" aria-hidden="true" />
             More
           </button>
         )}
-      </div>
+      </nav>
 
-      {/* More bottom sheet */}
+      {/* More sheet */}
       {moreOpen && (
         <div
-          style={{
-            position:   "fixed",
-            inset:      0,
-            zIndex:     9998,
-            background: "rgba(0,0,0,0.4)",
-            display:    "flex",
-            alignItems: "flex-end",
-          }}
+          className="fixed inset-0 z-[9998] flex items-end bg-black/50"
           onClick={() => setMoreOpen(false)}
         >
           <div
-            style={{
-              width:        "100%",
-              background:   "white",
-              borderRadius: "24px 24px 0 0",
-              padding:      "16px 16px 90px",
-            }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="More pages"
             onClick={e => e.stopPropagation()}
+            className="w-full rounded-t-2xl border-t border-white/10 px-4 pt-3"
+            style={{
+              backgroundColor: NAV_COLOR,
+              paddingBottom: "calc(88px + env(safe-area-inset-bottom))",
+            }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-              <p style={{ fontSize: 14, fontWeight: 500, color: "#111" }}>More</p>
-              <button onClick={() => setMoreOpen(false)}
-                style={{ border: "none", background: "transparent", cursor: "pointer", color: "#9ca3af" }}>
-                <X style={{ width: 20, height: 20 }} />
+            <div aria-hidden="true" className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+
+            <div className="mb-3 flex items-center justify-between">
+              <p className="text-sm font-medium text-white">More</p>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label="Close"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-white/70 transition-colors hover:text-white active:bg-white/20"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10 }}>
+
+            <div className="grid grid-cols-3 gap-2.5">
               {moreItems.map(({ href, label, icon: Icon }) => {
                 const active = isActive(href);
                 return (
-                  <Link key={href} href={href}
-                    style={{ textDecoration: "none" }}
-                    onClick={() => setMoreOpen(false)}>
-                    <div style={{
-                      display:        "flex",
-                      flexDirection:  "column",
-                      alignItems:     "center",
-                      gap:            "8px",
-                      padding:        "14px 8px",
-                      borderRadius:   12,
-                      border:         active ? "1px solid #818cf8" : "0.5px solid #f3f4f6",
-                      background:     active ? "#eef2ff" : "#f9fafb",
-                      fontSize:       12,
-                      fontWeight:     500,
-                      color:          active ? "#6f68f7" : "#4b5563",
-                    }}>
-                      <Icon style={{ width: 20, height: 20 }} />
-                      {label}
-                    </div>
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={() => setMoreOpen(false)}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex min-h-[76px] flex-col items-center justify-center gap-2 rounded-xl border px-2 py-3 text-xs font-medium transition-colors",
+                      active
+                        ? "border-indigo-300 bg-white/35 text-white"
+                        : "border-white/10 bg-white/10 text-white/70 active:bg-white/20"
+                    )}
+                  >
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                    {label}
                   </Link>
                 );
               })}

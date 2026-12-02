@@ -1,439 +1,153 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  LogOut,
-  Bell,
-  ShieldCheck,
-  X,
-  UserRound,
-} from "lucide-react";
+import Link from "next/link";
+import { LogOut } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { NotificationBell } from "@/components/ui/NotificationBell";
+import { SignOutDialog } from "@/components/ui/SignOutDialog";
+import { Logo } from "@/components/ui/Logo";
+import { NAV_COLOR } from "@/lib/theme";
+
+const ROLE_LABEL: Record<string, string> = {
+  admin: "Admin",
+  sales_rep: "Sales rep",
+  driver: "Driver",
+};
+
+function initialsOf(name?: string): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
 export function MobileHeader() {
   const { appUser } = useAuth();
 
   const role = appUser?.role ?? "sales_rep";
   const canSeeAlerts = role === "admin" || role === "sales_rep";
-
-  const [showProfile, setShowProfile] = useState(false);
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-
-  const profileRef = useRef<HTMLDivElement>(null);
-
   const displayName = appUser?.displayName ?? "User";
+  const initials = initialsOf(appUser?.displayName);
 
-  const initials =
-    appUser?.displayName
-      ?.trim()
-      .split(/\s+/)
-      .map((name) => name[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase() ?? "U";
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showSignOut, setShowSignOut] = useState(false);
 
-  const formattedRole = role
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+  const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
-  /*
-   * Close profile menu when clicking outside it.
-   */
+  // Close the account menu when tapping outside it, or pressing Escape
   useEffect(() => {
-    function handleOutsideClick(event: MouseEvent) {
-      if (
-        profileRef.current &&
-        !profileRef.current.contains(event.target as Node)
-      ) {
-        setShowProfile(false);
+    if (!menuOpen) return;
+
+    function onPointerDown(e: PointerEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        buttonRef.current?.focus();
       }
     }
 
-    if (showProfile) {
-      document.addEventListener("mousedown", handleOutsideClick);
-    }
-
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
     };
-  }, [showProfile]);
-
-  /*
-   * Prevent background scrolling while logout confirmation is open.
-   */
-  useEffect(() => {
-    if (showLogoutConfirm) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [showLogoutConfirm]);
+  }, [menuOpen]);
 
   async function handleSignOut() {
-    if (loggingOut) return;
-
-    setLoggingOut(true);
-
-    try {
-      await signOut(auth);
-      window.location.href = "/login";
-    } catch (error) {
-      console.error("Sign out failed:", error);
-      setLoggingOut(false);
-    }
+    // If this fails, the dialog shows the error and stays open
+    await signOut(auth);
+    window.location.href = "/login";
   }
 
-  function handleProfileClick() {
-    setShowProfile((previous) => !previous);
-  }
-
-  function handleLogoutClick() {
-    setShowProfile(false);
-
-    /*
-     * Small delay makes the profile menu close first,
-     * then opens the confirmation dialog cleanly.
-     */
-    requestAnimationFrame(() => {
-      setShowLogoutConfirm(true);
-    });
-  }
-
-  function closeLogoutConfirm() {
-    if (loggingOut) return;
-    setShowLogoutConfirm(false);
+  function openSignOut() {
+    setMenuOpen(false);
+    setShowSignOut(true);
   }
 
   return (
     <>
-      {/* =========================================================
-          MOBILE HEADER
-      ========================================================= */}
-
-      <header className="sticky top-0 z-40 flex h-[56px] items-center justify-between bg-blue-950 px-4 md:hidden">
-
+      <header
+        className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-white/10 px-4 md:hidden"
+        style={{ backgroundColor: NAV_COLOR }}
+      >
         {/* Brand */}
+        <Link href="/dashboard" aria-label="Dilshan Enterprises, go to dashboard" className="min-w-0">
+          <Logo variant="white" size={32} />
+        </Link>
 
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold leading-tight text-white">
-            Dilshan Enterprises
-          </p>
-
-          <p className="text-[10px] leading-tight text-white/50">
-            Tire Distributors
-          </p>
-        </div>
-
-
-        {/* Header actions */}
-
-        <div
-          ref={profileRef}
-          className="relative flex items-center gap-2"
-        >
-
-          {canSeeAlerts && (
-            <NotificationBell position="mobile-header" />
-          )}
-
-
-          {/* Profile avatar */}
+        {/* Actions */}
+        <div ref={menuRef} className="relative flex items-center gap-2">
+          {canSeeAlerts && <NotificationBell position="mobile-header" />}
 
           <button
+            ref={buttonRef}
             type="button"
-            onClick={handleProfileClick}
-            aria-label="Sign Out"
-            aria-expanded={showProfile}
-            className={`
-              flex h-9 w-9 items-center justify-center
-              rounded-full
-              text-xs font-bold text-white
-              shadow-sm
-              ring-1 ring-white/10
-              transition-all duration-150
-              active:scale-95
-              ${
-                showProfile
-                  ? "bg-white/25 ring-white/30"
-                  : "bg-brand-700"
-              }
-            `}
+            onClick={() => setMenuOpen(v => !v)}
+            aria-label={`Account menu for ${displayName}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 transition-colors active:scale-95 ${
+              menuOpen ? "bg-white/25 ring-white/30" : "bg-indigo-500/40 ring-white/10"
+            }`}
           >
             {initials}
           </button>
 
-
-          {/* =====================================================
-              PROFILE POPOVER
-          ===================================================== */}
-
-          {showProfile && (
+          {menuOpen && (
             <div
-              className="
-                absolute
-                right-0
-                top-[46px]
-                z-[70]
-                w-[245px]
-                overflow-hidden
-                rounded-2xl
-                border border-gray-200
-                bg-white
-                shadow-[0_12px_35px_rgba(0,0,0,0.16)]
-                animate-in
-                fade-in
-                zoom-in-95
-                slide-in-from-top-1
-                duration-150
-              "
+              role="menu"
+              aria-label="Account"
+              className="absolute right-0 top-12 z-[70] w-64 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg"
             >
-
-              {/* User information */}
-
-              <div className="border-b border-gray-100 p-3.5">
-
-                <div className="flex items-center gap-3">
-
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-800">
-                    {initials}
-                  </div>
-
-                  <div className="min-w-0">
-
-                    <p className="truncate text-sm font-semibold text-gray-900">
-                      {displayName}
-                    </p>
-
-                    <div className="mt-0.5 flex items-center gap-1">
-
-                      <ShieldCheck className="h-3 w-3 text-brand-500" />
-
-                      <p className="text-[11px] capitalize text-gray-500">
-                        {formattedRole}
-                      </p>
-
-                    </div>
-
-                  </div>
-
+              <div className="flex items-center gap-3 border-b border-gray-100 p-4">
+                <div
+                  aria-hidden="true"
+                  className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-sm font-semibold text-gray-700"
+                >
+                  {initials}
                 </div>
-
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-gray-900">{displayName}</p>
+                  {appUser?.email && (
+                    <p className="truncate text-xs text-gray-600">{appUser.email}</p>
+                  )}
+                  <p className="text-xs text-gray-600">{ROLE_LABEL[role] ?? role}</p>
+                </div>
               </div>
-
-
-              {/* Profile option */}
 
               <div className="p-1.5">
-                {/* Sign out */}
-
                 <button
                   type="button"
-                  onClick={handleLogoutClick}
-                  className="
-                    flex w-full items-center gap-3
-                    rounded-xl
-                    px-3 py-2.5
-                    text-left
-                    text-sm
-                    font-medium
-                    text-red-600
-                    transition-colors
-                    hover:bg-red-50
-                  "
+                  role="menuitem"
+                  onClick={openSignOut}
+                  className="flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-gray-800 transition-colors hover:bg-gray-50 active:bg-gray-100"
                 >
-
-                  <LogOut className="h-4 w-4" />
-
-                  <span className="flex-1">
-                    Sign out
-                  </span>
-
+                  <LogOut className="h-4 w-4 text-gray-600" aria-hidden="true" />
+                  Sign out
                 </button>
-
               </div>
-
             </div>
           )}
-
         </div>
-
       </header>
 
-
-      {/* =========================================================
-          LOGOUT CONFIRMATION
-          Completely independent of mobile navigation.
-      ========================================================= */}
-
-      {showLogoutConfirm && (
-        <div
-          className="
-            fixed
-            inset-0
-            z-[100]
-            flex
-            items-center
-            justify-center
-            bg-black/45
-            px-5
-            backdrop-blur-[2px]
-            md:hidden
-          "
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="logout-title"
-        >
-
-          {/* Confirmation card */}
-
-          <div
-            className="
-              w-full
-              max-w-[340px]
-              overflow-hidden
-              rounded-2xl
-              bg-white
-              shadow-[0_20px_60px_rgba(0,0,0,0.22)]
-              animate-in
-              fade-in
-              zoom-in-95
-              duration-150
-            "
-          >
-
-            {/* Top */}
-
-            <div className="relative px-5 pb-4 pt-5">
-
-              {/* Close */}
-
-              <button
-                type="button"
-                onClick={closeLogoutConfirm}
-                disabled={loggingOut}
-                className="
-                  absolute
-                  right-4
-                  top-4
-                  flex
-                  h-8
-                  w-8
-                  items-center
-                  justify-center
-                  rounded-full
-                  text-gray-400
-                  transition-colors
-                  hover:bg-gray-100
-                  hover:text-gray-700
-                  disabled:opacity-50
-                "
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-
-
-              {/* Icon */}
-
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-red-50">
-
-                <LogOut className="h-5 w-5 text-red-600" />
-
-              </div>
-
-
-              {/* Title */}
-
-              <h2
-                id="logout-title"
-                className="mt-4 text-base font-semibold text-gray-900"
-              >
-                Sign out?
-              </h2>
-
-
-              {/* Description */}
-
-              <p className="mt-1.5 pr-4 text-sm leading-5 text-gray-500">
-                Are you sure you want to sign out of your account?
-              </p>
-
-            </div>
-
-
-            {/* Actions */}
-
-            <div className="flex gap-2 border-t border-gray-100 bg-gray-50/70 px-5 py-4">
-
-              <button
-                type="button"
-                onClick={closeLogoutConfirm}
-                disabled={loggingOut}
-                className="
-                  h-11
-                  flex-1
-                  rounded-xl
-                  border
-                  border-gray-200
-                  bg-white
-                  text-sm
-                  font-semibold
-                  text-gray-700
-                  transition-colors
-                  hover:bg-gray-50
-                  disabled:opacity-50
-                "
-              >
-                Cancel
-              </button>
-
-
-              <button
-                type="button"
-                onClick={handleSignOut}
-                disabled={loggingOut}
-                className="
-                  h-11
-                  flex-1
-                  rounded-xl
-                  bg-red-600
-                  text-sm
-                  font-semibold
-                  text-white
-                  shadow-sm
-                  transition-all
-                  hover:bg-red-700
-                  active:scale-[0.98]
-                  disabled:cursor-not-allowed
-                  disabled:opacity-60
-                "
-              >
-                {loggingOut ? (
-                  <span className="flex items-center justify-center gap-2">
-
-                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-
-                    Signing out...
-
-                  </span>
-                ) : (
-                  "Sign out"
-                )}
-              </button>
-
-            </div>
-
-          </div>
-
-        </div>
+      {showSignOut && (
+        <SignOutDialog
+          name={appUser?.displayName}
+          email={appUser?.email}
+          role={appUser?.role}
+          onConfirm={handleSignOut}
+          onCancel={() => setShowSignOut(false)}
+        />
       )}
     </>
   );
