@@ -981,28 +981,6 @@ export default function InventoryPage() {
     setWarehouseId("");
   }
 
-  const headerActions = canEdit && (
-    <>
-      {tab === "stock" ? (
-        <>
-          <button type="button" onClick={() => setShowTransfer(true)} className={btnOutline}>
-            <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-            Transfer
-          </button>
-          <button type="button" onClick={() => setShowAddStock(true)} className={btnPrimary}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add stock
-          </button>
-        </>
-      ) : (
-        <button type="button" onClick={() => setShowAddProduct(true)} className={btnPrimary}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add product
-        </button>
-      )}
-    </>
-  );
-
   /* ---------------- render ---------------- */
 
   return (
@@ -1010,14 +988,17 @@ export default function InventoryPage() {
       <PageHeader
         title="Inventory"
         description="Stock levels by warehouse and the product catalogue"
-        actions={headerActions || undefined}
       />
 
       <StatStrip items={kpis} loading={loading} className="mb-6" />
 
-      {/* Tabs */}
-      <div className="mb-6 border-b border-gray-200">
-        <div role="tablist" aria-label="Inventory sections" className="scrollbar-none -mb-px flex gap-1 overflow-x-auto">
+      {/* Tabs and section-specific actions */}
+      <div className="mb-6 flex flex-col gap-3 border-b border-gray-200 sm:flex-row sm:items-end sm:justify-between">
+        <div
+          role="tablist"
+          aria-label="Inventory sections"
+          className="scrollbar-none -mb-px flex min-w-0 gap-1 overflow-x-auto"
+        >
           {([
             { key: "stock", label: "Stock levels", count: stock.length },
             { key: "products", label: "Product catalogue", count: products.length },
@@ -1042,6 +1023,28 @@ export default function InventoryPage() {
             </button>
           ))}
         </div>
+
+        {canEdit && (
+          <div className="flex flex-shrink-0 items-center gap-2 pb-2 sm:pb-1">
+            {tab === "stock" ? (
+              <>
+                <button type="button" onClick={() => setShowTransfer(true)} className={btnOutline}>
+                  <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                  Transfer
+                </button>
+                <button type="button" onClick={() => setShowAddStock(true)} className={btnPrimary}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add stock
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={() => setShowAddProduct(true)} className={btnPrimary}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Add product
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Filters */}
