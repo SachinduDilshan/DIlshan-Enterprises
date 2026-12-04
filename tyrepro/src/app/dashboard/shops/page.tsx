@@ -121,34 +121,32 @@ export default function ShopsPage() {
           />
         </div>
 
-        <div className="flex gap-2" role="group" aria-label="Filter shops">
-          {([
-            { key: "all", label: "All shops", count: shops.length },
-            { key: "balance", label: "Owe a balance", count: stats.owing },
-          ] as { key: Filter; label: string; count: number }[]).map(f => (
-            <button
-              key={f.key}
-              type="button"
-              aria-pressed={filter === f.key}
-              onClick={() => setFilter(f.key)}
-              className={cn(
-                "inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition-colors",
-                filter === f.key
-                  ? "border-brand-600 bg-brand-600 text-white"
-                  : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
-              )}
-            >
-              {f.label}
-              <span
+        <div className="-mb-px border-b border-gray-200">
+          <div role="tablist" aria-label="Shop views" className="scrollbar-none -mb-px flex gap-1 overflow-x-auto">
+            {([
+              { key: "all", label: "All shops", count: shops.length },
+              { key: "balance", label: "Owe a balance", count: stats.owing },
+            ] as { key: Filter; label: string; count: number }[]).map(f => (
+              <button
+                key={f.key}
+                type="button"
+                role="tab"
+                aria-selected={filter === f.key}
+                onClick={() => setFilter(f.key)}
                 className={cn(
-                  "rounded-full px-1.5 text-xs tabular-nums",
-                  filter === f.key ? "bg-white/20 text-white" : "bg-gray-100 text-gray-600"
+                  "flex flex-shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-medium transition-colors",
+                  filter === f.key
+                    ? "border-brand-600 text-gray-900"
+                    : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-800"
                 )}
               >
-                {f.count}
-              </span>
-            </button>
-          ))}
+                {f.label}
+                <span className="rounded-full bg-gray-100 px-1.5 text-xs tabular-nums text-gray-600">
+                  {f.count}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
