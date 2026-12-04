@@ -149,7 +149,7 @@ export function SignOutDialog({ name, email, role, onConfirm, onCancel }: SignOu
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="h-12 flex-1 rounded-lg border border-gray-300 bg-white text-base font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:text-sm"
+            className="h-[52px] flex-1 rounded-lg border border-gray-300 bg-white text-base font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:text-sm"
           >
             Stay signed in
           </button>
@@ -158,7 +158,7 @@ export function SignOutDialog({ name, email, role, onConfirm, onCancel }: SignOu
             type="button"
             onClick={handleConfirm}
             disabled={busy}
-            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 text-base font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-70 sm:h-10 sm:text-sm"
+            className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 text-base font-semibold text-white transition-colors hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70 sm:h-10 sm:text-sm"
           >
             {busy ? (
               <>

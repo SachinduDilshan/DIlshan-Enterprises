@@ -105,7 +105,7 @@ export function MobileHeader() {
             <div
               role="menu"
               aria-label="Account"
-              className="absolute right-0 top-12 z-[70] w-72 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg"
+              className="absolute right-0 top-12 z-[70] w-64 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg"
             >
               <div className="flex items-center gap-3 border-b border-gray-100 p-4">
                 <div
@@ -123,14 +123,14 @@ export function MobileHeader() {
                 </div>
               </div>
 
-              <div className="p-3">
+              <div className="p-1.5">
                 <button
                   type="button"
                   role="menuitem"
                   onClick={openSignOut}
-                  className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-lg bg-brand-600 text-base font-semibold text-white transition-colors hover:bg-brand-700 active:bg-brand-700"
+                  className="flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50 active:bg-red-100"
                 >
-                  <LogOut className="h-5 w-5" aria-hidden="true" />
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
                   Sign out
                 </button>
               </div>
