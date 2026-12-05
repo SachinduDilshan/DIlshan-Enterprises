@@ -1,30 +1,33 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   doc, runTransaction, serverTimestamp,
   Timestamp, getDoc, increment, setDoc,
 } from "firebase/firestore";
+import { ArrowLeft, Banknote, Clock, CreditCard, Landmark, Plus, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { useShops } from "@/hooks/useShops";
 import { useProducts } from "@/hooks/useProducts";
 import { useStock } from "@/hooks/useStock";
-import { formatLKR } from "@/lib/utils";
+import { cn, formatLKR } from "@/lib/utils";
 import {
   invoicesCol, invoiceItemsCol, chequesCol, stockCol,
 } from "@/lib/firestore-collections";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { Select } from "@/components/ui/Select";
-import { Card, CardHeader } from "@/components/ui/Card";
-import { Plus, Trash2, ArrowLeft, ChevronDown, Check } from "lucide-react";
-import Link from "next/link";
-import type { Invoice, Product } from "@/types";
+import { Dropdown } from "@/components/ui/Dropdown";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Panel } from "@/components/ui/Panel";
 import { triggerAlerts } from "@/lib/triggerAlerts";
+import type { Invoice } from "@/types";
 
-// ── Types ─────────────────────────────────────────────────
+/* ------------------------------------------------------------------ */
+/* Types and constants                                                 */
+/* ------------------------------------------------------------------ */
 
 interface LineItem {
   productId: string;
@@ -37,13 +40,11 @@ interface LineItem {
 type Method = "cash" | "card" | "cheque" | "pending";
 type Term = "" | "15" | "30" | "45" | "60" | "custom";
 
-// ── Payment options ───────────────────────────────────────
-
-const METHODS: { value: Method; label: string; desc: string; emoji: string }[] = [
-  { value: "cash",    label: "Cash",             desc: "Paid immediately",        emoji: "💵" },
-  { value: "card",    label: "Card/Online payment",     desc: "Debit / credit card",     emoji: "💳" },
-  { value: "cheque",  label: "Cheque",           desc: "Post-dated cheque",       emoji: "🏦" },
-  { value: "pending", label: "Pending / Credit", desc: "Payment to be collected", emoji: "⏳" },
+const METHODS: { value: Method; label: string; desc: string; icon: React.ElementType }[] = [
+  { value: "cash",    label: "Cash",    desc: "Paid now",             icon: Banknote   },
+  { value: "card",    label: "Card",    desc: "Debit or credit card", icon: CreditCard },
+  { value: "cheque",  label: "Cheque",  desc: "Post-dated cheque",    icon: Landmark   },
+  { value: "pending", label: "Pending", desc: "Collect payment later", icon: Clock     },
 ];
 
 const CHEQUE_TERMS = [15, 30, 45, 60];
@@ -55,7 +56,11 @@ function storedPaymentType(method: Method, term: Term): string {
   return `cheque_${term}d`;
 }
 
-// ── Local date helpers (no UTC shift) ─────────────────────
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/* Local date helpers (no UTC shift) */
 
 function toInputDate(d: Date): string {
   const y = d.getFullYear();
@@ -78,8 +83,6 @@ function daysFromToday(dateStr: string): number | null {
   return Math.round((due.getTime() - today.getTime()) / 86_400_000);
 }
 
-// ── Auto-generate invoice number ──────────────────────────
-
 async function nextInvoiceNo(): Promise<string> {
   const now = new Date();
   const year = now.getFullYear();
@@ -93,80 +96,9 @@ async function nextInvoiceNo(): Promise<string> {
   return `INV-${dateStr}-${String(next).padStart(4, "0")}`;
 }
 
-// ── Tyre name font size ───────────────────────────────────
-
-function getTyreNameSize(name: string): string {
-  const len = name.trim().length;
-  if (len > 55) return "text-[9px]";
-  if (len > 42) return "text-[10px]";
-  if (len > 30) return "text-[11px]";
-  return "text-xs";
-}
-
-// ── Custom tyre selector ──────────────────────────────────
-
-interface TyreSelectProps {
-  value: string;
-  products: Product[];
-  onChange: (productId: string) => void;
-}
-
-function TyreSelect({ value, products, onChange }: TyreSelectProps) {
-  const [open, setOpen] = useState(false);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const selectedProduct = products.find(p => p.id === value) ?? null;
-
-  useEffect(() => {
-    if (!open) return;
-    function handleOutside(e: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [open]);
-
-  return (
-    <div ref={wrapperRef} className="relative min-w-0 flex-1">
-      <button
-        type="button"
-        onClick={() => setOpen(v => !v)}
-        className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-left transition-colors hover:border-gray-300 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-      >
-        <span className={`min-w-0 flex-1 break-words whitespace-normal font-medium leading-4 text-brand-800 ${getTyreNameSize(selectedProduct?.name ?? "")}`}>
-          {selectedProduct?.name ?? "Choose a tyre..."}
-        </span>
-        <ChevronDown className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-
-      {open && (
-        <div className="absolute left-0 right-0 top-full z-[100] mt-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl">
-          {products.length === 0 && (
-            <p className="px-4 py-3 text-sm text-gray-400">No products available</p>
-          )}
-          {products.map(product => (
-            <button key={product.id} type="button"
-              onClick={() => { onChange(product.id); setOpen(false); }}
-              className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-brand-50 transition-colors border-b border-gray-50 last:border-0">
-              <div className="flex-1 min-w-0">
-                <span className={`block font-medium text-gray-900 ${getTyreNameSize(product.name)}`}>
-                  {product.name}
-                </span>
-                <span className="block text-[10px] text-gray-400 mt-0.5">
-                  {product.sku} · Rs {product.unitPrice?.toLocaleString()}
-                </span>
-              </div>
-              {product.id === value && <Check className="h-4 w-4 text-brand-600 shrink-0" />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── Main page ─────────────────────────────────────────────
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function NewInvoicePage() {
   const router = useRouter();
@@ -191,17 +123,38 @@ export default function NewInvoicePage() {
   const isPending = method === "pending";
   const isCard = method === "card";
   const total = lineItems.reduce((s, li) => s + li.qty * li.unitPrice, 0);
+  const units = lineItems.reduce((s, li) => s + li.qty, 0);
   const selectedShop = shops.find(s => s.id === shopId) ?? null;
+  const balance = Number(selectedShop?.outstandingBalance) || 0;
 
   const todayStr = toInputDate(new Date());
   const dueIn = daysFromToday(chequeDueDate);
 
-  // ── Generate invoice number on mount ────────────────
+  const shopOptions = useMemo(
+    () =>
+      shops.map(s => ({
+        value: s.id,
+        label: s.name,
+        hint: [s.ownerName, s.city].filter(Boolean).join(" · ") || undefined,
+      })),
+    [shops]
+  );
+
+  const productOptions = useMemo(
+    () =>
+      products.map(p => ({
+        value: p.id,
+        label: p.name,
+        hint: `${p.sku} · Rs ${p.unitPrice?.toLocaleString()}`,
+      })),
+    [products]
+  );
+
   useEffect(() => {
     nextInvoiceNo().then(setInvoiceNo);
   }, []);
 
-  // ── Payment helpers ──────────────────────────────────
+  /* ---------------- payment helpers ---------------- */
 
   function chooseMethod(next: Method) {
     setMethod(next);
@@ -221,7 +174,7 @@ export default function NewInvoicePage() {
     // Custom date keeps whatever date is showing so it can be adjusted
   }
 
-  // ── Line item helpers ────────────────────────────────
+  /* ---------------- line item helpers ---------------- */
 
   function addLine() {
     setLineItems(prev => [
@@ -265,7 +218,7 @@ export default function NewInvoicePage() {
     return stock.find(s => s.productId === productId)?.qty ?? 0;
   }
 
-  // ── Submit ───────────────────────────────────────────
+  /* ---------------- submit ---------------- */
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -315,8 +268,6 @@ export default function NewInvoicePage() {
         warehouseId: firstStock?.warehouseId ?? "",
         warehouseName: firstStock?.warehouseName ?? "",
         totalAmount: total,
-        // The shared Invoice type lists only the older payment values,
-        // so the real value is cast here instead of being changed to cash.
         paymentType: paymentType as Invoice["paymentType"],
         status: "confirmed",
         notes: "",
@@ -326,7 +277,7 @@ export default function NewInvoicePage() {
         updatedAt: serverTimestamp(),
       });
 
-      // 3. Save the product lines (the invoice page reads these)
+      // 3. Save the product lines
       const itemsCol = invoiceItemsCol(invoiceRef.id);
       for (const li of lineItems) {
         const itemRef = doc(itemsCol);
@@ -396,7 +347,6 @@ export default function NewInvoicePage() {
       }
 
       router.push(`/dashboard/invoices/${invoiceRef.id}`);
-      // Fire alerts in the background so it does not block navigation
       triggerAlerts();
     } catch (err: any) {
       setError(err.message);
@@ -404,214 +354,241 @@ export default function NewInvoicePage() {
     }
   }
 
-  // ── Shop options ─────────────────────────────────────
+  /* ---------------- render ---------------- */
 
-  const shopOptions = [
-    { value: "", label: "Select a shop..." },
-    ...shops.map(s => ({ value: s.id, label: s.name })),
-  ];
-
-  // ── Render ────────────────────────────────────────────
+  const termPill = (active: boolean) =>
+    cn(
+      "h-10 rounded-full border px-4 text-sm font-medium transition-colors",
+      active
+        ? "border-brand-600 bg-brand-50 text-brand-800"
+        : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+    );
 
   return (
-    <div className="mx-auto max-w-lg space-y-4 p-4 pb-20 md:p-6">
+    <div className="mx-auto w-full max-w-3xl px-4 py-6 pb-36 md:px-6 md:py-8 md:pb-10">
+      <Link
+        href="/dashboard/invoices"
+        className="mb-4 inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        Invoices
+      </Link>
 
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <Link href="/dashboard/invoices">
-          <button type="button" aria-label="Back to invoices"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-gray-200 hover:bg-gray-50">
-            <ArrowLeft className="h-4 w-4 text-gray-500" />
-          </button>
-        </Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-medium text-gray-900">New invoice</h1>
-          <div className="mt-0.5 flex items-center gap-2">
-            <span className="text-xs text-gray-400">Invoice no:</span>
-            <span className="rounded-md bg-brand-50 px-2 py-0.5 font-mono text-xs font-semibold text-brand-700">
-              {invoiceNo || "Generating..."}
-            </span>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow={invoiceNo ? `Invoice ${invoiceNo}` : "Preparing invoice number"}
+        title="New invoice"
+        description="Choose the shop, add the tyres, then pick how it is paid"
+      />
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-6">
 
-        {/* Shop */}
-        <Card>
-          <CardHeader title="Shop" />
-          <Select
+        {/* 1. Customer */}
+        <Panel title="1. Customer" description="Which shop is buying">
+          <Dropdown
+            label="Shop *"
             value={shopId}
-            onChange={e => setShopId(e.target.value)}
+            onChange={v => { setShopId(v); setError(""); }}
             options={shopOptions}
             placeholder="Select a shop..."
           />
-        </Card>
 
-        {/* Line items */}
-        <Card>
-          <div className="mb-3 flex items-center justify-between">
-            <CardHeader title="Products" />
-            <button type="button" onClick={addLine}
-              className="flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brand-700">
-              <Plus className="h-3.5 w-3.5" /> Add line
-            </button>
-          </div>
-
-          {lineItems.length === 0 && (
-            <button type="button" onClick={addLine}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-gray-200 py-6 text-sm text-gray-400 transition-colors hover:border-brand-300 hover:text-brand-600">
-              <Plus className="h-4 w-4" /> Add first product
-            </button>
+          {selectedShop && (
+            <dl className="mt-4 grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-xs text-gray-600">Owner</dt>
+                <dd className="mt-0.5 font-medium text-gray-900">{selectedShop.ownerName || "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-gray-600">City</dt>
+                <dd className="mt-0.5 font-medium text-gray-900">{selectedShop.city || "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-gray-600">Outstanding</dt>
+                <dd className={cn("mt-0.5 font-medium", balance > 0 ? "text-amber-800" : "text-gray-900")}>
+                  {balance > 0 ? formatLKR(balance) : "No balance"}
+                </dd>
+              </div>
+            </dl>
           )}
+        </Panel>
 
-          <div className="space-y-3">
-            {lineItems.map((li, idx) => {
-              const avail = getAvailableStock(li.productId);
-              const overStock = li.productId !== "" && li.qty > avail;
+        {/* 2. Products */}
+        <Panel
+          title="2. Products"
+          description={
+            lineItems.length > 0
+              ? `${plural(lineItems.length, "item")} · ${plural(units, "unit")}`
+              : "Add each tyre being sold"
+          }
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={addLine}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add product
+            </Button>
+          }
+        >
+          {lineItems.length === 0 ? (
+            <button
+              type="button"
+              onClick={addLine}
+              className="flex w-full flex-col items-center gap-1 rounded-lg border-2 border-dashed border-gray-300 px-4 py-8 text-sm text-gray-600 transition-colors hover:border-brand-400 hover:text-brand-700"
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+              Add the first product
+            </button>
+          ) : (
+            <ul className="space-y-4">
+              {lineItems.map((li, idx) => {
+                const avail = getAvailableStock(li.productId);
+                const overStock = li.productId !== "" && li.qty > avail;
 
-              return (
-                <div key={idx} className="space-y-2 rounded-xl border border-gray-100 bg-gray-50 p-3">
+                return (
+                  <li key={idx} className="rounded-lg border border-gray-200 p-3 sm:p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">
+                        Item {idx + 1}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => removeLine(idx)}
+                        aria-label={`Remove item ${idx + 1}`}
+                        className="-mr-2 flex h-10 w-10 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-red-50 hover:text-red-700"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
 
-                  <div className="flex items-start gap-2">
-                    <TyreSelect
+                    <Dropdown
+                      label="Tyre *"
                       value={li.productId}
-                      products={products}
                       onChange={id => updateLine(idx, "productId", id)}
+                      options={productOptions}
+                      placeholder="Choose a tyre..."
                     />
-                    <button type="button" onClick={() => removeLine(idx)} aria-label="Remove line"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gray-200 transition-colors hover:border-red-300 hover:bg-red-50">
-                      <Trash2 className="h-4 w-4 text-gray-400" />
-                    </button>
-                  </div>
 
-                  <div className="flex gap-2">
-                    <div className="min-w-0 flex-1">
-                      <label className="mb-1 block text-xs text-gray-500">Qty</label>
-                      <input
+                    <div className="mt-3 grid grid-cols-2 gap-3">
+                      <Input
+                        label="Quantity"
                         type="number"
                         inputMode="numeric"
                         min={1}
                         value={li.qty === 0 ? "" : li.qty}
                         onChange={e => handleQtyChange(idx, e.target.value)}
-                        onFocus={e => e.target.select()}
-                        className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                       />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <label className="mb-1 block text-xs text-gray-500">Unit price (Rs)</label>
-                      <input
+                      <Input
+                        label="Unit price (Rs)"
                         type="number"
                         inputMode="decimal"
                         min={0}
                         value={li.unitPrice === 0 ? "" : li.unitPrice}
                         onChange={e => handlePriceChange(idx, e.target.value)}
-                        onFocus={e => e.target.select()}
-                        className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                       />
                     </div>
-                  </div>
 
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className={overStock ? "font-medium text-red-600" : "text-gray-400"}>
-                      Stock: {avail} available
-                    </span>
-                    <span className="shrink-0 font-medium text-gray-700">
-                      Subtotal: {formatLKR(li.qty * li.unitPrice)}
-                    </span>
-                  </div>
+                    <div className="mt-3 flex items-center justify-between gap-3 text-sm">
+                      {li.productId ? (
+                        <span className={overStock ? "font-medium text-red-700" : "text-gray-600"}>
+                          {overStock ? `Only ${avail} in stock` : `${avail} in stock`}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      <span className="font-semibold tabular-nums text-gray-900">
+                        {formatLKR(li.qty * li.unitPrice)}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
 
-                  {overStock && (
-                    <p className="text-xs text-red-600">Qty exceeds available stock</p>
+        {/* 3. Payment */}
+        <Panel title="3. Payment" description="How the shop pays">
+          <div
+            role="radiogroup"
+            aria-label="Payment method"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          >
+            {METHODS.map(({ value, label, desc, icon: Icon }) => {
+              const selected = method === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => chooseMethod(value)}
+                  className={cn(
+                    "flex min-h-[88px] flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors",
+                    selected
+                      ? "border-brand-600 bg-brand-50 ring-1 ring-brand-600"
+                      : "border-gray-300 bg-white hover:bg-gray-50"
                   )}
-                </div>
+                >
+                  <Icon
+                    className={cn("h-5 w-5", selected ? "text-brand-700" : "text-gray-600")}
+                    aria-hidden="true"
+                  />
+                  <span className="text-sm font-semibold text-gray-900">{label}</span>
+                  <span className="text-xs text-gray-600">{desc}</span>
+                </button>
               );
             })}
           </div>
 
-          {lineItems.length > 0 && (
-            <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-3">
-              <span className="text-sm text-gray-500">Total</span>
-              <span className="text-xl font-medium text-gray-900">{formatLKR(total)}</span>
-            </div>
-          )}
-        </Card>
-
-        {/* Payment method */}
-        <Card>
-          <CardHeader title="Payment method" />
-
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Payment method">
-            {METHODS.map(opt => (
-              <button key={opt.value} type="button"
-                aria-pressed={method === opt.value}
-                onClick={() => chooseMethod(opt.value)}
-                className={`flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition-colors ${
-                  method === opt.value
-                    ? "border-brand-400 bg-brand-50 text-brand-800"
-                    : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
-                }`}>
-                <span className="mb-0.5 text-base">{opt.emoji}</span>
-                <span className="text-xs font-medium leading-tight">{opt.label}</span>
-                <span className="mt-0.5 text-[10px] leading-tight text-gray-500">{opt.desc}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Cheque details: shown only when Cheque is selected */}
           {isCheque && (
-            <div className="mt-4 space-y-4 border-t border-gray-100 pt-4">
-              <Input label="Cheque number *" placeholder="e.g. 001234"
-                value={chequeNo} onChange={e => setChequeNo(e.target.value)} />
-              <Input label="Bank *" placeholder="e.g. Commercial Bank"
-                value={bank} onChange={e => setBank(e.target.value)} />
+            <div className="mt-5 space-y-4 border-t border-gray-100 pt-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  label="Bank *"
+                  placeholder="e.g. Commercial Bank"
+                  value={bank}
+                  onChange={e => setBank(e.target.value)}
+                />
+                <Input
+                  label="Cheque number *"
+                  placeholder="e.g. 001234"
+                  value={chequeNo}
+                  onChange={e => setChequeNo(e.target.value)}
+                />
+              </div>
 
               <div>
-                <p className="mb-2 text-sm font-medium text-gray-700">
-                  When is the cheque due? *
-                </p>
-
+                <p className="mb-2 text-sm font-medium text-gray-700">When is the cheque due? *</p>
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Cheque due date options">
-                  {CHEQUE_TERMS.map(n => {
-                    const active = term === String(n);
-                    return (
-                      <button key={n} type="button"
-                        aria-pressed={active}
-                        onClick={() => chooseTerm(String(n) as Term)}
-                        className={`h-10 rounded-full border px-4 text-sm font-medium transition-colors ${
-                          active
-                            ? "border-brand-400 bg-brand-50 text-brand-800"
-                            : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
-                        }`}>
-                        {n} days
-                      </button>
-                    );
-                  })}
-                  <button type="button"
+                  {CHEQUE_TERMS.map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={term === String(n)}
+                      onClick={() => chooseTerm(String(n) as Term)}
+                      className={termPill(term === String(n))}
+                    >
+                      {n} days
+                    </button>
+                  ))}
+                  <button
+                    type="button"
                     aria-pressed={term === "custom"}
                     onClick={() => chooseTerm("custom")}
-                    className={`h-10 rounded-full border px-4 text-sm font-medium transition-colors ${
-                      term === "custom"
-                        ? "border-brand-400 bg-brand-50 text-brand-800"
-                        : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
-                    }`}>
+                    className={termPill(term === "custom")}
+                  >
                     Custom date
                   </button>
                 </div>
 
                 {term === "" && (
-                  <p className="mt-2 text-xs text-gray-500">
+                  <p className="mt-2 text-xs text-gray-600">
                     Pick a time period, or choose Custom date to enter your own.
                   </p>
                 )}
 
                 {term !== "" && (
-                  <div className="mt-3">
-                    <label htmlFor="cheque-due" className="mb-1 block text-xs font-medium text-gray-600">
-                      Due date (you can change it)
-                    </label>
-                    <input
-                      id="cheque-due"
+                  <div className="mt-3 space-y-3">
+                    <Input
+                      label="Due date (you can change it)"
                       type="date"
                       min={todayStr}
                       value={chequeDueDate}
@@ -619,11 +596,9 @@ export default function NewInvoicePage() {
                         setChequeDueDate(e.target.value);
                         setTerm("custom");
                       }}
-                      className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                     />
-
                     {chequeDueDate && (
-                      <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                      <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
                         <span className="text-sm text-amber-900">
                           {dueIn === 0
                             ? "Due today"
@@ -647,34 +622,42 @@ export default function NewInvoicePage() {
           )}
 
           {isPending && (
-            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-              <p className="text-xs text-amber-900">
-                This invoice will be added to the shop's outstanding balance. Collect payment later.
-              </p>
-            </div>
+            <p className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              This invoice will be added to the shop's outstanding balance. Collect payment later.
+            </p>
           )}
 
           {isCard && (
-            <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
-              <p className="text-xs text-blue-900">
-                Card payment: confirm the transaction has been processed on the terminal.
-              </p>
+            <p className="mt-5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+              Confirm the card payment has gone through on the terminal before saving.
+            </p>
+          )}
+        </Panel>
+
+        {/* Total and confirm. Stays visible while scrolling. */}
+        <div className="sticky bottom-16 z-30 -mx-4 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-xl md:border">
+          {error && (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800"
+            >
+              {error}
             </div>
           )}
-        </Card>
-
-        {/* Error */}
-        {error && (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {error}
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs text-gray-600">
+                {lineItems.length === 0
+                  ? "No items yet"
+                  : `${plural(lineItems.length, "item")} · ${plural(units, "unit")}`}
+              </p>
+              <p className="text-xl font-semibold tabular-nums text-gray-900">{formatLKR(total)}</p>
+            </div>
+            <Button type="submit" size="lg" loading={saving}>
+              Confirm invoice
+            </Button>
           </div>
-        )}
-
-        {/* Submit */}
-        <Button type="submit" size="lg" loading={saving} className="w-full">
-          Confirm invoice · {formatLKR(total)}
-        </Button>
-
+        </div>
       </form>
     </div>
   );
