@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Dropdown } from "@/components/ui/Dropdown";
+import { QuantityInput } from "@/components/ui/QuantityInput";
 import { DeleteConfirmDialog } from "@/components/ui/DeleteConfirmDialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -34,29 +35,40 @@ const WAREHOUSES = [
   { value: "anuradhapura", label: "Anuradhapura" },
 ];
 
+const WH_OPTIONS = WAREHOUSES.slice(1);
+
+function whLabel(id: string): string {
+  return WAREHOUSES.find(w => w.value === id)?.label ?? id;
+}
+
 const BRANDS = ["CEAT", "Other"];
 
 const TYRE_TYPES: { value: TyreType; label: string; sizes: string }[] = [
-  { value: "bike", label: "Bike", sizes: "e.g. 2.75-17, 3.00-17" },
-  { value: "three_wheeler", label: "3-Wheeler", sizes: "e.g. 400-8, 4.00-8" },
-  { value: "car", label: "Car", sizes: "e.g. 165/70 R13, 185/65 R15" },
-  { value: "suv", label: "SUV / Jeep", sizes: "e.g. 215/65 R16, 265/70 R17" },
-  { value: "van", label: "Van", sizes: "e.g. 195/70 R15, 165 R13" },
-  { value: "truck", label: "Truck / Lorry", sizes: "e.g. 7.50-16, 10.00-20" },
-  { value: "bus", label: "Bus", sizes: "e.g. 8.25-20, 9.00-20" },
-  { value: "tractor", label: "Tractor", sizes: "e.g. 6.00-16, 7.50-16" },
-  { value: "radial", label: "Radial", sizes: "e.g. 175/65 R14, 205/55 R16" },
+  { value: "bike",          label: "Bike",          sizes: "e.g. 2.75-17, 3.00-17" },
+  { value: "three_wheeler", label: "3-Wheeler",     sizes: "e.g. 400-8, 4.00-8" },
+  { value: "car",           label: "Car",           sizes: "e.g. 165/70 R13, 185/65 R15" },
+  { value: "suv",           label: "SUV / Jeep",    sizes: "e.g. 215/65 R16, 265/70 R17" },
+  { value: "van",           label: "Van",           sizes: "e.g. 195/70 R15, 165 R13" },
+  { value: "truck",         label: "Truck / Lorry", sizes: "e.g. 7.50-16, 10.00-20" },
+  { value: "bus",           label: "Bus",           sizes: "e.g. 8.25-20, 9.00-20" },
+  { value: "tractor",       label: "Tractor",       sizes: "e.g. 6.00-16, 7.50-16" },
+  { value: "radial",        label: "Radial",        sizes: "e.g. 175/65 R14, 205/55 R16" },
 ];
 
 const TUBE_TYPES = [
   { value: "tube_type", label: "Tube type" },
-  { value: "tubeless", label: "Tubeless" },
+  { value: "tubeless",  label: "Tubeless" },
 ];
 
 const VEHICLE_OPTIONS = [
   { value: "", label: "All vehicle types" },
   ...TYRE_TYPES.map(t => ({ value: t.value as string, label: t.label })),
 ];
+
+const QUICK_REASONS = {
+  add: ["New stock received", "Customer return", "Stock count correction"],
+  remove: ["Damaged", "Stock count correction", "Used in shop"],
+};
 
 const btnPrimary =
   "inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-700 sm:h-10";
@@ -67,6 +79,14 @@ const btnSmall =
 const btnIcon =
   "inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-red-50 hover:text-red-700";
 
+const chip = (active: boolean) =>
+  cn(
+    "rounded-full border px-3.5 py-2 text-sm font-medium transition-colors",
+    active
+      ? "border-brand-600 bg-brand-50 text-brand-800"
+      : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+  );
+
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
@@ -75,6 +95,11 @@ type StockStatus = "out" | "low" | "ok";
 
 function numOr(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function parseQty(text: string): number {
+  const n = parseInt(text, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 function stockStatus(s: Stock): StockStatus {
@@ -94,16 +119,16 @@ function plural(n: number, word: string): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* Stock bar                                                           */
+/* Small shared pieces                                                 */
 /* ------------------------------------------------------------------ */
 
 function StockBar({ qty, reorderLevel }: { qty: number; reorderLevel: number }) {
   const pct = reorderLevel > 0 ? Math.min((qty / (reorderLevel * 3)) * 100, 100) : 50;
   const color =
     qty <= 0 ? "bg-gray-300"
-      : qty <= reorderLevel ? "bg-red-500"
-        : qty <= reorderLevel * 2 ? "bg-amber-500"
-          : "bg-emerald-600";
+    : qty <= reorderLevel ? "bg-red-500"
+    : qty <= reorderLevel * 2 ? "bg-amber-500"
+    : "bg-emerald-600";
   return (
     <div aria-hidden="true" className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
       <div className={cn("h-full rounded-full", color)} style={{ width: `${Math.max(pct, 4)}%` }} />
@@ -111,8 +136,58 @@ function StockBar({ qty, reorderLevel }: { qty: number; reorderLevel: number }) 
   );
 }
 
+function FormError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">
+      {message}
+    </div>
+  );
+}
+
+function QuickReasons({
+  options, value, onPick,
+}: {
+  options: string[];
+  value: string;
+  onPick: (reason: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Quick reasons">
+      {options.map(r => (
+        <button key={r} type="button" aria-pressed={value === r} onClick={() => onPick(r)} className={chip(value === r)}>
+          {r}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function BeforeAfter({
+  rows,
+}: {
+  rows: { label: string; before: number; after: number }[];
+}) {
+  return (
+    <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-gray-50 text-sm">
+      {rows.map(r => (
+        <div key={r.label} className="flex items-center justify-between gap-3 px-3 py-2.5">
+          <span className="text-gray-700">{r.label}</span>
+          <span className="tabular-nums text-gray-900">
+            <span className="text-gray-600">{r.before}</span>
+            <span className="mx-2 text-gray-500" aria-hidden="true">to</span>
+            <span className="sr-only"> to </span>
+            <span className="font-semibold">{r.after}</span>
+            <span className="ml-1 text-gray-600">units</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
-/* Adjust stock modal                                                  */
+/* Add or remove stock on one row                                      */
 /* ------------------------------------------------------------------ */
 
 function AdjustStockModal({
@@ -123,31 +198,37 @@ function AdjustStockModal({
   onClose: () => void;
   onStockChanged: () => void;
 }) {
+  const adding = mode === "add";
   const [qtyText, setQtyText] = useState("1");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [qtyError, setQtyError] = useState("");
   const [error, setError] = useState("");
 
   const current = numOr(item.qty, 0);
-  const parsed = parseInt(qtyText, 10);
-  const qty = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  const afterQty = mode === "add" ? current + qty : Math.max(0, current - qty);
+  const qty = parseQty(qtyText);
+  const after = adding ? current + qty : Math.max(0, current - qty);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (qty < 1) { setError("Quantity must be at least 1."); return; }
-    if (mode === "remove" && qty > current) { setError(`Only ${current} units available.`); return; }
+    if (saving) return;
+    setError("");
+
+    if (qty < 1) { setQtyError("Enter how many units."); return; }
+    if (!adding && qty > current) { setQtyError(`Only ${current} units are in stock.`); return; }
 
     setSaving(true);
-    setError("");
     try {
       await runTransaction(db, async tx => {
         const ref = doc(stockCol, item.id);
         const snap = await tx.get(ref);
         if (!snap.exists()) throw new Error("Stock record not found.");
         const latest = numOr((snap.data() as Stock).qty, 0);
-        const newQty = mode === "add" ? latest + qty : Math.max(0, latest - qty);
-        tx.update(ref, { qty: newQty, updatedAt: serverTimestamp() });
+        if (!adding && qty > latest) throw new Error(`Only ${latest} units are in stock now.`);
+        tx.update(ref, {
+          qty: adding ? latest + qty : latest - qty,
+          updatedAt: serverTimestamp(),
+        });
       });
 
       await addDoc(collection(db, "stockAdjustments"), {
@@ -165,95 +246,587 @@ function AdjustStockModal({
       onStockChanged();
       onClose();
     } catch (err: any) {
-      setError(err?.message ?? "Failed to update stock.");
-    } finally {
+      setError(err?.message ?? "Could not update the stock.");
       setSaving(false);
     }
   }
 
   return (
     <Modal
-      title={mode === "add" ? "Add stock" : "Remove stock"}
+      title={adding ? "Add stock" : "Remove stock"}
       subtitle={`${item.productName} · ${item.warehouseName}`}
       onClose={onClose}
       size="sm"
       footer={
-        <div className="flex w-full gap-3">
-          <Button variant="secondary" className="min-h-12 flex-1" type="button" onClick={onClose} disabled={saving}>
+        <div className="flex gap-3">
+          <Button type="button" variant="secondary" className="flex-1" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
           <Button
-            className={cn(
-              "min-h-12 flex-1 border-0 text-white",
-              mode === "add" ? "bg-green-800 hover:bg-green-900" : "bg-red-800 hover:bg-red-900"
-            )}
             type="submit"
             form="adjust-stock-form"
+            variant={adding ? "primary" : "danger"}
+            className="flex-1"
             loading={saving}
           >
-            {mode === "add" ? "Add stock" : "Remove stock"}
+            {adding ? "Add stock" : "Remove stock"}
           </Button>
         </div>
       }
     >
-      <form id="adjust-stock-form" onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3">
-          <span className="text-sm text-gray-600">Current stock</span>
-          <span className="text-lg font-semibold tabular-nums text-gray-900">{current} units</span>
+      <form id="adjust-stock-form" onSubmit={handleSubmit} noValidate className="space-y-4">
+        <QuantityInput
+          label={adding ? "Units to add *" : "Units to remove *"}
+          value={qtyText}
+          onChange={v => { setQtyText(v); setQtyError(""); setError(""); }}
+          max={adding ? undefined : current}
+          error={qtyError}
+          hint={!adding ? `${current} units in stock` : undefined}
+        />
+
+        <BeforeAfter rows={[{ label: item.warehouseName, before: current, after }]} />
+
+        <div>
+          <p className="mb-2 text-sm font-medium text-gray-700">
+            Reason <span className="font-normal text-gray-600">(optional)</span>
+          </p>
+          <QuickReasons options={QUICK_REASONS[mode]} value={reason} onPick={setReason} />
+          <Input
+            className="mt-3"
+            value={reason}
+            onChange={e => setReason(e.target.value)}
+            placeholder="Or type your own reason"
+            aria-label="Reason"
+            maxLength={120}
+          />
+        </div>
+
+        <FormError message={error} />
+      </form>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Add stock to a warehouse                                            */
+/* ------------------------------------------------------------------ */
+
+function AddStockModal({
+  products, stock, onClose, onStockChanged,
+}: {
+  products: Product[];
+  stock: Stock[];
+  onClose: () => void;
+  onStockChanged: () => void;
+}) {
+  const [productId, setProductId] = useState("");
+  const [warehouseId, setWarehouseId] = useState("anuradhapura");
+  const [qtyText, setQtyText] = useState("");
+  const [reorderText, setReorderText] = useState("10");
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<{ product?: string; qty?: string; reorder?: string; form?: string }>({});
+
+  const selectedProduct = products.find(p => p.id === productId);
+  const existing = stock.find(s => s.warehouseId === warehouseId && s.productId === productId);
+  const current = existing ? numOr(existing.qty, 0) : 0;
+  const qty = parseQty(qtyText);
+
+  const productOptions = useMemo(
+    () =>
+      products.map(p => ({
+        value: p.id,
+        label: p.name,
+        hint: `${p.sku} · ${typeLabel(p.type)}`,
+      })),
+    [products]
+  );
+
+  // Suggest the reorder level already saved for this product and warehouse
+  useEffect(() => {
+    setReorderText(String(existing ? numOr(existing.reorderLevel, 10) : 10));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productId, warehouseId]);
+
+  function clear(field: keyof typeof errors) {
+    setErrors(prev => ({ ...prev, [field]: undefined, form: undefined }));
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+
+    const reorder = parseInt(reorderText, 10);
+    const next: typeof errors = {};
+    if (!productId) next.product = "Choose a product.";
+    if (qty < 1) next.qty = "Enter how many units you are adding.";
+    if (!Number.isFinite(reorder) || reorder < 1) next.reorder = "Enter a number of 1 or more.";
+    setErrors(next);
+    if (Object.keys(next).length > 0) return;
+
+    setSaving(true);
+    try {
+      const stockDocId = `${warehouseId}_${productId}`;
+      const stockRef = doc(stockCol, stockDocId);
+
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(stockRef);
+        if (snap.exists()) {
+          tx.update(stockRef, {
+            qty: numOr((snap.data() as Stock).qty, 0) + qty,
+            reorderLevel: reorder,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(stockRef, {
+            id: stockDocId,
+            warehouseId,
+            warehouseName: whLabel(warehouseId),
+            productId,
+            productName: selectedProduct?.name ?? "",
+            productSku: selectedProduct?.sku ?? "",
+            productType: selectedProduct?.type ?? "bike",
+            qty,
+            reorderLevel: reorder,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+
+      onStockChanged();
+      onClose();
+    } catch (err: any) {
+      setErrors({ form: err?.message ?? "Could not add the stock." });
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Add stock to warehouse"
+      subtitle="Record tyres received into a warehouse"
+      onClose={onClose}
+      size="md"
+      footer={
+        <div className="flex gap-3">
+          <Button type="button" variant="secondary" className="flex-1" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" form="add-stock-form" className="flex-1" loading={saving}>
+            Add stock
+          </Button>
+        </div>
+      }
+    >
+      <form id="add-stock-form" onSubmit={handleSave} noValidate className="space-y-4">
+        <Dropdown
+          label="Product *"
+          value={productId}
+          onChange={v => { setProductId(v); clear("product"); }}
+          options={productOptions}
+          placeholder="Choose a product..."
+          error={errors.product}
+        />
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Dropdown
+            label="Warehouse *"
+            value={warehouseId}
+            onChange={v => setWarehouseId(v)}
+            options={WH_OPTIONS}
+          />
+          <Input
+            label="Low stock warning at"
+            type="number"
+            min={1}
+            value={reorderText}
+            onChange={e => { setReorderText(e.target.value); clear("reorder"); }}
+            hint="You are warned when stock falls to this number"
+            error={errors.reorder}
+          />
+        </div>
+
+        <QuantityInput
+          label="Units to add *"
+          value={qtyText}
+          onChange={v => { setQtyText(v); clear("qty"); }}
+          error={errors.qty}
+        />
+
+        {productId && (
+          <div className="space-y-2">
+            <BeforeAfter
+              rows={[{ label: whLabel(warehouseId), before: current, after: current + qty }]}
+            />
+            {!existing && (
+              <p className="text-xs text-gray-600">
+                This product is not in {whLabel(warehouseId)} yet, so a new stock record will be created.
+              </p>
+            )}
+          </div>
+        )}
+
+        <FormError message={errors.form} />
+      </form>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Transfer between warehouses                                         */
+/* ------------------------------------------------------------------ */
+
+function TransferModal({ stock, onClose }: { stock: Stock[]; onClose: () => void }) {
+  const { appUser } = useAuth();
+
+  const [fromWh, setFromWh] = useState("kurunegala");
+  const [toWh, setToWh] = useState("anuradhapura");
+  const [productId, setProductId] = useState("");
+  const [qtyText, setQtyText] = useState("1");
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<{ product?: string; qty?: string; form?: string }>({});
+
+  const fromStock = stock.filter(s => s.warehouseId === fromWh && numOr(s.qty, 0) > 0);
+  const selected = fromStock.find(s => s.productId === productId);
+  const fromQty = selected ? numOr(selected.qty, 0) : 0;
+  const toRecord = stock.find(s => s.warehouseId === toWh && s.productId === productId);
+  const toQty = toRecord ? numOr(toRecord.qty, 0) : 0;
+  const qty = parseQty(qtyText);
+
+  const productOptions = fromStock.map(s => ({
+    value: s.productId,
+    label: s.productName,
+    hint: `${numOr(s.qty, 0)} available · ${s.productSku}`,
+  }));
+
+  function changeFrom(v: string) {
+    setFromWh(v);
+    setProductId("");
+    setErrors({});
+    if (v === toWh) setToWh(WH_OPTIONS.find(w => w.value !== v)?.value ?? "");
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+
+    const next: typeof errors = {};
+    if (!selected) next.product = "Choose the product to move.";
+    else if (qty < 1) next.qty = "Enter how many units to move.";
+    else if (qty > fromQty) next.qty = `Only ${fromQty} units are available.`;
+    if (!next.product && fromWh === toWh) next.form = "Choose two different warehouses.";
+    setErrors(next);
+    if (Object.keys(next).length > 0 || !selected) return;
+
+    setSaving(true);
+    try {
+      const fromLabel = whLabel(fromWh);
+      const toLabel = whLabel(toWh);
+      const fromDocId = `${fromWh}_${selected.productId}`;
+      const toDocId = `${toWh}_${selected.productId}`;
+
+      // Move the stock first, so a failed transfer never leaves a record behind
+      await runTransaction(db, async tx => {
+        const fromRef = doc(stockCol, fromDocId);
+        const toRef = doc(stockCol, toDocId);
+        const fromSnap = await tx.get(fromRef);
+        const toSnap = await tx.get(toRef);
+
+        if (!fromSnap.exists()) throw new Error("Source stock not found.");
+        const available = numOr((fromSnap.data() as Stock).qty, 0);
+        if (available < qty) throw new Error(`Only ${available} units are available now.`);
+
+        tx.update(fromRef, { qty: available - qty, updatedAt: serverTimestamp() });
+
+        if (toSnap.exists()) {
+          tx.update(toRef, {
+            qty: numOr((toSnap.data() as Stock).qty, 0) + qty,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(toRef, {
+            ...fromSnap.data(),
+            id: toDocId,
+            warehouseId: toWh,
+            warehouseName: toLabel,
+            qty,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+
+      const transferRef = doc(transfersCol);
+      await setDoc(transferRef, {
+        id: transferRef.id,
+        fromWarehouseId: fromWh,
+        fromWarehouseName: fromLabel,
+        toWarehouseId: toWh,
+        toWarehouseName: toLabel,
+        productId: selected.productId,
+        productName: selected.productName,
+        productSku: selected.productSku,
+        qty,
+        status: "completed",
+        createdBy: appUser?.uid ?? "",
+        transferDate: serverTimestamp(),
+        completedAt: serverTimestamp(),
+      });
+
+      onClose();
+    } catch (err: any) {
+      setErrors({ form: err?.message ?? "The transfer failed." });
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Transfer stock"
+      subtitle="Move tyres from one warehouse to another"
+      onClose={onClose}
+      size="md"
+      footer={
+        <div className="flex gap-3">
+          <Button type="button" variant="secondary" className="flex-1" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" form="transfer-stock-form" className="flex-1" loading={saving}>
+            Transfer
+          </Button>
+        </div>
+      }
+    >
+      <form id="transfer-stock-form" onSubmit={handleSubmit} noValidate className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Dropdown label="From *" value={fromWh} onChange={changeFrom} options={WH_OPTIONS} />
+          <Dropdown
+            label="To *"
+            value={toWh}
+            onChange={v => { setToWh(v); setErrors({}); }}
+            options={WH_OPTIONS.filter(w => w.value !== fromWh)}
+          />
+        </div>
+
+        <Dropdown
+          label="Product *"
+          value={productId}
+          onChange={v => { setProductId(v); setErrors({}); }}
+          options={productOptions}
+          placeholder={
+            fromStock.length === 0
+              ? `Nothing in stock at ${whLabel(fromWh)}`
+              : "Choose a product..."
+          }
+          error={errors.product}
+          disabled={fromStock.length === 0}
+        />
+
+        <QuantityInput
+          label="Units to move *"
+          value={qtyText}
+          onChange={v => { setQtyText(v); setErrors({}); }}
+          max={selected ? fromQty : undefined}
+          error={errors.qty}
+          hint={selected ? `${fromQty} available at ${whLabel(fromWh)}` : undefined}
+        />
+
+        {selected && qty > 0 && qty <= fromQty && (
+          <BeforeAfter
+            rows={[
+              { label: whLabel(fromWh), before: fromQty, after: fromQty - qty },
+              { label: whLabel(toWh), before: toQty, after: toQty + qty },
+            ]}
+          />
+        )}
+
+        <FormError message={errors.form} />
+      </form>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Add or edit a product                                               */
+/* ------------------------------------------------------------------ */
+
+function ProductModal({ existing, onClose }: { existing?: Product; onClose: () => void }) {
+  const [name, setName] = useState(existing?.name ?? "");
+  const [brand, setBrand] = useState(existing?.brand ?? "CEAT");
+  const [customBrand, setCustomBrand] = useState("");
+  const [size, setSize] = useState(existing?.size ?? "");
+  const [type, setType] = useState<TyreType>(existing?.type ?? "bike");
+  const [tubeType, setTubeType] = useState<"tube_type" | "tubeless">("tube_type");
+  const [priceText, setPriceText] = useState(existing?.unitPrice ? String(existing.unitPrice) : "");
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<{ size?: string; brand?: string; price?: string; form?: string }>({});
+
+  const selectedTypeInfo = TYRE_TYPES.find(t => t.value === type);
+
+  function buildName() {
+    const b = brand === "Other" ? customBrand : brand;
+    const tube = tubeType === "tubeless" ? "Tubeless" : "Tube Type";
+    return `${size} ${b} ${tube}`.trim();
+  }
+
+  function buildSku() {
+    const b = brand === "Other" ? customBrand : brand;
+    const typeCode: Record<TyreType, string> = {
+      bike: "BK", three_wheeler: "3W", car: "CR", suv: "SV", van: "VN",
+      truck: "TK", bus: "BS", tractor: "TR", radial: "RD",
+    };
+    const tube = tubeType === "tubeless" ? "TL" : "TT";
+    return `${size.replace(/[^0-9./RrXx]/g, "")}-${b.toUpperCase().slice(0, 4)}-${typeCode[type]}-${tube}`
+      .replace(/\s/g, "");
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+
+    const finalBrand = brand === "Other" ? customBrand.trim() : brand;
+    const unitPrice = parseFloat(priceText);
+    const next: typeof errors = {};
+    if (!size.trim()) next.size = "Enter the tyre size.";
+    if (!finalBrand) next.brand = "Enter the brand name.";
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) next.price = "Enter a price above 0.";
+    setErrors(next);
+    if (Object.keys(next).length > 0) return;
+
+    setSaving(true);
+    const finalName = name.trim() || buildName();
+    const sku = existing?.sku ?? buildSku();
+    try {
+      if (existing) {
+        await updateDoc(doc(productsCol, existing.id), {
+          name: finalName, brand: finalBrand, size: size.trim(), type, unitPrice,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await addDoc(productsCol, {
+          sku, name: finalName, brand: finalBrand, type, size: size.trim(),
+          unitPrice, active: true, createdAt: serverTimestamp(),
+        });
+      }
+      onClose();
+    } catch (err: any) {
+      setErrors({ form: err?.message ?? "Could not save the product." });
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={existing ? "Edit product" : "Add product"}
+      subtitle={existing ? existing.sku : "Add a tyre to the catalogue"}
+      onClose={onClose}
+      size="lg"
+      footer={
+        <div className="flex gap-3">
+          <Button type="button" variant="secondary" className="flex-1" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" form="product-form" className="flex-1" loading={saving}>
+            {existing ? "Save changes" : "Add product"}
+          </Button>
+        </div>
+      }
+    >
+      <form id="product-form" onSubmit={handleSave} noValidate className="space-y-5">
+        <div>
+          <p className="mb-2 text-sm font-medium text-gray-700">Vehicle type *</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Vehicle type">
+            {TYRE_TYPES.map(t => (
+              <button
+                key={t.value}
+                type="button"
+                aria-pressed={type === t.value}
+                onClick={() => setType(t.value)}
+                className={chip(type === t.value)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-gray-700">
-            Quantity to {mode === "add" ? "add" : "remove"} *
-          </label>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Decrease quantity"
-              onClick={() => setQtyText(String(Math.max(1, qty - 1)))}
-              className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-gray-300 bg-white hover:bg-gray-50"
-            >
-              <Minus className="h-4 w-4 text-gray-600" aria-hidden="true" />
-            </button>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={mode === "remove" ? current : undefined}
-              value={qtyText}
-              onChange={e => setQtyText(e.target.value)}
-              onFocus={e => e.target.select()}
-              className="h-11 min-w-0 flex-1 rounded-xl border border-gray-300 px-3 text-center text-lg font-semibold focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
-            />
-            <button
-              type="button"
-              aria-label="Increase quantity"
-              onClick={() => setQtyText(String(qty + 1))}
-              className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-gray-300 bg-white hover:bg-gray-50"
-            >
-              <Plus className="h-4 w-4 text-gray-600" aria-hidden="true" />
-            </button>
+          <p className="mb-2 text-sm font-medium text-gray-700">Construction *</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Construction">
+            {TUBE_TYPES.map(t => (
+              <button
+                key={t.value}
+                type="button"
+                aria-pressed={tubeType === t.value}
+                onClick={() => setTubeType(t.value as "tube_type" | "tubeless")}
+                className={chip(tubeType === t.value)}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
-          {mode === "remove" && <p className="mt-1 text-xs text-gray-500">Max: {current} units</p>}
         </div>
 
-        <div className="flex items-center justify-between rounded-xl border border-gray-200 px-4 py-3">
-          <span className="text-sm text-gray-600">After adjustment</span>
-          <span className="text-lg font-semibold tabular-nums text-gray-900">{afterQty} units</span>
+        <div>
+          <p className="mb-2 text-sm font-medium text-gray-700">Brand *</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Brand">
+            {BRANDS.map(b => (
+              <button
+                key={b}
+                type="button"
+                aria-pressed={brand === b}
+                onClick={() => { setBrand(b); setErrors(p => ({ ...p, brand: undefined })); }}
+                className={chip(brand === b)}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+          {brand === "Other" && (
+            <Input
+              className="mt-3"
+              aria-label="Brand name"
+              value={customBrand}
+              onChange={e => { setCustomBrand(e.target.value); setErrors(p => ({ ...p, brand: undefined })); }}
+              placeholder="Enter the brand name"
+              error={errors.brand}
+            />
+          )}
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            label="Tyre size *"
+            value={size}
+            onChange={e => { setSize(e.target.value); setErrors(p => ({ ...p, size: undefined })); }}
+            placeholder={selectedTypeInfo?.sizes.replace("e.g. ", "") ?? "2.75-17"}
+            hint={selectedTypeInfo ? `${selectedTypeInfo.label}: ${selectedTypeInfo.sizes}` : undefined}
+            error={errors.size}
+          />
+          <Input
+            label="Unit price (Rs) *"
+            type="number"
+            min={1}
+            value={priceText}
+            onChange={e => { setPriceText(e.target.value); setErrors(p => ({ ...p, price: undefined })); }}
+            placeholder="e.g. 12500"
+            error={errors.price}
+          />
         </div>
 
         <Input
-          label="Reason (optional)"
-          placeholder={mode === "add" ? "e.g. New stock received from supplier" : "e.g. Damaged goods removed"}
-          value={reason}
-          onChange={e => setReason(e.target.value)}
+          label="Display name"
+          value={name || buildName()}
+          onChange={e => setName(e.target.value)}
+          hint="Filled in automatically. Change it if you want a different name."
         />
 
-        {error && (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">
-            {error}
+        {!existing && (
+          <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs text-gray-600">
+            SKU:{" "}
+            <span className="break-all font-mono font-medium text-gray-900">{buildSku()}</span>
           </div>
         )}
+
+        <FormError message={errors.form} />
       </form>
     </Modal>
   );
@@ -287,7 +860,7 @@ function StockRow({
       >
         {qty}
       </p>
-      <p className="text-xs text-gray-500">units</p>
+      <p className="text-xs text-gray-600">units</p>
     </>
   );
 
@@ -302,7 +875,7 @@ function StockRow({
                 {status === "out" && <Badge variant="danger">Out of stock</Badge>}
                 {status === "low" && <Badge variant="warning">Running low</Badge>}
               </div>
-              <p className="mt-0.5 text-xs text-gray-500">
+              <p className="mt-0.5 text-xs text-gray-600">
                 {item.productSku}
                 {item.productType ? ` · ${typeLabel(item.productType)}` : ""}
                 {` · reorder at ${reorder}`}
@@ -356,453 +929,6 @@ function StockRow({
 }
 
 /* ------------------------------------------------------------------ */
-/* Product modal                                                       */
-/* ------------------------------------------------------------------ */
-
-function ProductModal({ existing, onClose }: { existing?: Product; onClose: () => void }) {
-  const [name, setName] = useState(existing?.name ?? "");
-  const [brand, setBrand] = useState(existing?.brand ?? "CEAT");
-  const [customBrand, setCustom] = useState("");
-  const [size, setSize] = useState(existing?.size ?? "");
-  const [type, setType] = useState<TyreType>(existing?.type ?? "bike");
-  const [tubeType, setTubeType] = useState<"tube_type" | "tubeless">("tube_type");
-  const [unitPrice, setPrice] = useState(existing?.unitPrice ?? 0);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const selectedTypeInfo = TYRE_TYPES.find(t => t.value === type);
-
-  function buildName() {
-    const b = brand === "Other" ? customBrand : brand;
-    const tube = tubeType === "tubeless" ? "Tubeless" : "Tube Type";
-    return `${size} ${b} ${tube}`.trim();
-  }
-
-  function buildSku() {
-    const b = brand === "Other" ? customBrand : brand;
-    const typeCode: Record<TyreType, string> = {
-      bike: "BK", three_wheeler: "3W", car: "CR", suv: "SV", van: "VN",
-      truck: "TK", bus: "BS", tractor: "TR", radial: "RD",
-    };
-    const tube = tubeType === "tubeless" ? "TL" : "TT";
-    return `${size.replace(/[^0-9./RrXx]/g, "")}-${b.toUpperCase().slice(0, 4)}-${typeCode[type]}-${tube}`
-      .replace(/\s/g, "");
-  }
-
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    const finalBrand = brand === "Other" ? customBrand : brand;
-    if (!size || !finalBrand || unitPrice <= 0) {
-      setError("Size, brand and price are required.");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    const finalName = name || buildName();
-    const sku = existing?.sku ?? buildSku();
-    try {
-      if (existing) {
-        await updateDoc(doc(productsCol, existing.id), {
-          name: finalName, brand: finalBrand, size, type, unitPrice,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        const productRef = doc(productsCol);
-        await setDoc(productRef, {
-          id: productRef.id, sku, name: finalName, brand: finalBrand, type, size,
-          unitPrice, active: true, createdAt: serverTimestamp(),
-        });
-      }
-      onClose();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const chip = (active: boolean) =>
-    cn(
-      "rounded-lg border px-3 py-2 text-sm font-medium transition-colors",
-      active
-        ? "border-brand-600 bg-brand-50 text-brand-800"
-        : "border-gray-300 text-gray-700 hover:bg-gray-50"
-    );
-
-  return (
-    <Modal
-      title={existing ? "Edit product" : "Add new product"}
-      onClose={onClose}
-      size="md"
-      footer={
-        <div className="flex gap-3">
-          <Button variant="secondary" className="flex-1" type="button" onClick={onClose}>Cancel</Button>
-          <Button className="flex-1" type="submit" form="product-form" loading={saving}>
-            {existing ? "Save changes" : "Add product"}
-          </Button>
-        </div>
-      }
-    >
-      <form id="product-form" onSubmit={handleSave} className="space-y-4">
-        <div>
-          <label className="mb-2 block text-sm font-medium text-gray-700">Vehicle type *</label>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {TYRE_TYPES.map(t => (
-              <button key={t.value} type="button" onClick={() => setType(t.value)} className={chip(type === t.value)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label className="mb-2 block text-sm font-medium text-gray-700">Construction *</label>
-          <div className="flex gap-2">
-            {TUBE_TYPES.map(t => (
-              <button
-                key={t.value}
-                type="button"
-                onClick={() => setTubeType(t.value as "tube_type" | "tubeless")}
-                className={cn(chip(tubeType === t.value), "flex-1")}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label className="mb-2 block text-sm font-medium text-gray-700">Brand *</label>
-          <div className="flex flex-wrap gap-2">
-            {BRANDS.map(b => (
-              <button key={b} type="button" onClick={() => setBrand(b)} className={chip(brand === b)}>
-                {b}
-              </button>
-            ))}
-          </div>
-          {brand === "Other" && (
-            <input
-              value={customBrand}
-              onChange={e => setCustom(e.target.value)}
-              placeholder="Enter brand name"
-              className="mt-2 w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
-            />
-          )}
-        </div>
-
-        <div>
-          <Input
-            label="Tyre size *"
-            placeholder={selectedTypeInfo?.sizes ?? "e.g. 2.75-17"}
-            value={size}
-            onChange={e => setSize(e.target.value)}
-          />
-          {selectedTypeInfo && (
-            <p className="mt-1 text-xs text-gray-500">
-              {selectedTypeInfo.label}: {selectedTypeInfo.sizes}
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label className="mb-1 block text-sm font-medium text-gray-700">
-            Display name <span className="text-xs font-normal text-gray-500">(auto-filled)</span>
-          </label>
-          <input
-            value={name || buildName()}
-            onChange={e => setName(e.target.value)}
-            className="w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
-          />
-        </div>
-
-        <Input
-          label="Unit price (Rs) *"
-          type="number"
-          min={1}
-          value={unitPrice || ""}
-          onChange={e => setPrice(parseFloat(e.target.value) || 0)}
-          placeholder="e.g. 12500"
-        />
-
-        {!existing && (
-          <div className="rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-600">
-            SKU preview:
-            <span className="ml-1 break-all font-mono font-medium text-gray-800">{buildSku()}</span>
-          </div>
-        )}
-
-        {error && (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">
-            {error}
-          </div>
-        )}
-      </form>
-    </Modal>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Add stock modal                                                     */
-/* ------------------------------------------------------------------ */
-
-function AddStockModal({
-  products, onClose, onStockChanged,
-}: {
-  products: Product[];
-  onClose: () => void;
-  onStockChanged: () => void;
-}) {
-  const [productId, setProductId] = useState("");
-  const [warehouseId, setWh] = useState("anuradhapura");
-  const [qty, setQty] = useState(0);
-  const [reorder, setReorder] = useState(10);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const selectedProduct = products.find(p => p.id === productId);
-
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    if (!productId || qty < 1) { setError("Select a product and enter quantity."); return; }
-
-    setSaving(true);
-    setError("");
-    try {
-      const stockDocId = `${warehouseId}_${productId}`;
-      const wh = WAREHOUSES.find(w => w.value === warehouseId)!;
-      const stockRef = doc(stockCol, stockDocId);
-
-      await runTransaction(db, async tx => {
-        const existing = await tx.get(stockRef);
-        if (existing.exists()) {
-          tx.update(stockRef, {
-            qty: numOr((existing.data() as Stock).qty, 0) + qty,
-            reorderLevel: reorder,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          tx.set(stockRef, {
-            id: stockDocId,
-            warehouseId,
-            warehouseName: wh.label,
-            productId,
-            productName: selectedProduct?.name ?? "",
-            productSku: selectedProduct?.sku ?? "",
-            productType: selectedProduct?.type ?? "bike",
-            qty,
-            reorderLevel: reorder,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      });
-
-      onStockChanged();
-      onClose();
-    } catch (err: any) {
-      setError(err?.message ?? "Failed to add stock.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Add stock to warehouse"
-      onClose={onClose}
-      size="sm"
-      footer={
-        <div className="flex w-full gap-3">
-          <Button variant="secondary" className="min-h-12 flex-1" type="button" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button className="min-h-12 flex-1" type="submit" form="add-stock-form" loading={saving}>
-            Add stock
-          </Button>
-        </div>
-      }
-    >
-      <form id="add-stock-form" onSubmit={handleSave} className="space-y-4">
-        <Dropdown
-          label="Product *"
-          value={productId}
-          onChange={setProductId}
-          placeholder="Select product..."
-          options={products.map(p => ({ value: p.id, label: p.name }))}
-        />
-        <Dropdown label="Warehouse *" value={warehouseId} onChange={setWh} options={WAREHOUSES.slice(1)} />
-        <Input
-          label="Quantity *"
-          type="number"
-          min={1}
-          value={qty || ""}
-          onChange={e => setQty(parseInt(e.target.value) || 0)}
-          placeholder="e.g. 50"
-        />
-        <Input
-          label="Reorder alert level"
-          type="number"
-          min={1}
-          value={reorder}
-          onChange={e => setReorder(parseInt(e.target.value) || 10)}
-        />
-        {error && (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">
-            {error}
-          </div>
-        )}
-      </form>
-    </Modal>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Transfer modal                                                      */
-/* ------------------------------------------------------------------ */
-
-function TransferModal({ stock, onClose }: { stock: Stock[]; onClose: () => void }) {
-  const { appUser } = useAuth();
-
-  const [fromWh, setFromWh] = useState("kurunegala");
-  const [toWh, setToWh] = useState("anuradhapura");
-  const [productId, setProduct] = useState("");
-  const [qty, setQty] = useState(1);
-  const [submitting, setSub] = useState(false);
-  const [error, setError] = useState("");
-
-  const fromStock = stock.filter(s => s.warehouseId === fromWh);
-  const selectedStock = fromStock.find(s => s.productId === productId);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedStock) { setError("Please select a product."); return; }
-    if (qty < 1) { setError("Quantity must be at least 1."); return; }
-    if (qty > selectedStock.qty) { setError(`Only ${selectedStock.qty} available.`); return; }
-    if (fromWh === toWh) { setError("Warehouses must be different."); return; }
-
-    setSub(true);
-    setError("");
-    try {
-      const toLabel = WAREHOUSES.find(w => w.value === toWh)?.label ?? toWh;
-      const fromLabel = WAREHOUSES.find(w => w.value === fromWh)?.label ?? fromWh;
-      const fromDocId = `${fromWh}_${selectedStock.productId}`;
-      const toDocId = `${toWh}_${selectedStock.productId}`;
-
-      // Move the stock first, so a failed transfer never leaves a record behind
-      await runTransaction(db, async tx => {
-        const fromRef = doc(stockCol, fromDocId);
-        const toRef = doc(stockCol, toDocId);
-        const fromSnap = await tx.get(fromRef);
-        const toSnap = await tx.get(toRef);
-
-        if (!fromSnap.exists()) throw new Error("Source stock not found.");
-        const fromQty = numOr((fromSnap.data() as Stock).qty, 0);
-        if (fromQty < qty) throw new Error("Insufficient stock.");
-
-        tx.update(fromRef, { qty: fromQty - qty, updatedAt: serverTimestamp() });
-
-        if (toSnap.exists()) {
-          tx.update(toRef, {
-            qty: numOr((toSnap.data() as Stock).qty, 0) + qty,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          tx.set(toRef, {
-            ...fromSnap.data(),
-            id: toDocId,
-            warehouseId: toWh,
-            warehouseName: toLabel,
-            qty,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      });
-
-      const transferRef = doc(transfersCol);
-      await setDoc(transferRef, {
-        id: transferRef.id,
-        fromWarehouseId: fromWh,
-        fromWarehouseName: fromLabel,
-        toWarehouseId: toWh,
-        toWarehouseName: toLabel,
-        productId: selectedStock.productId,
-        productName: selectedStock.productName,
-        productSku: selectedStock.productSku,
-        qty,
-        status: "completed",
-        createdBy: appUser?.uid ?? "",
-        transferDate: serverTimestamp(),
-        completedAt: serverTimestamp(),
-      });
-
-      onClose();
-    } catch (err: any) {
-      setError(err?.message ?? "Transfer failed.");
-    } finally {
-      setSub(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Transfer stock"
-      subtitle="Move stock between warehouses"
-      onClose={onClose}
-      size="sm"
-      footer={
-        <div className="flex w-full gap-3">
-          <Button variant="secondary" className="min-h-12 flex-1" type="button" onClick={onClose} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button
-            className="min-h-12 flex-1"
-            type="submit"
-            form="transfer-stock-form"
-            loading={submitting}
-            disabled={!productId}
-          >
-            Transfer
-          </Button>
-        </div>
-      }
-    >
-      <form id="transfer-stock-form" onSubmit={handleSubmit} className="space-y-4">
-        <Dropdown
-          label="From warehouse"
-          value={fromWh}
-          onChange={v => { setFromWh(v); setProduct(""); }}
-          options={WAREHOUSES.slice(1)}
-        />
-        <Dropdown label="To warehouse" value={toWh} onChange={setToWh} options={WAREHOUSES.slice(1)} />
-        <Dropdown
-          label="Product"
-          value={productId}
-          onChange={setProduct}
-          placeholder="Select product..."
-          options={fromStock.map(s => ({
-            value: s.productId,
-            label: `${s.productName} (${s.qty} available)`,
-          }))}
-        />
-        <Input
-          label="Quantity"
-          type="number"
-          min={1}
-          max={selectedStock?.qty}
-          value={qty}
-          onChange={e => setQty(Number(e.target.value))}
-          hint={selectedStock ? `Max: ${selectedStock.qty} units` : undefined}
-        />
-        {error && (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {error}
-          </div>
-        )}
-      </form>
-    </Modal>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -828,7 +954,13 @@ export default function InventoryPage() {
   const [deleteProduct, setDeleteProduct] = useState<Product | undefined>();
   const [deleteStock, setDeleteStock] = useState<Stock | undefined>();
 
-  const { stock, loading: stockLoading } = useStock({ warehouseId: warehouseId || undefined });
+  // Every warehouse's stock is loaded once. The warehouse filter is applied below,
+  // so the popups always see the full picture.
+  const { stock: allStock, loading: stockLoading } = useStock();
+  const stock = useMemo(
+    () => (warehouseId ? allStock.filter(s => s.warehouseId === warehouseId) : allStock),
+    [allStock, warehouseId]
+  );
 
   const [products, setProducts] = useState<Product[]>([]);
   const [prodLoading, setProdLoad] = useState(true);
@@ -886,7 +1018,6 @@ export default function InventoryPage() {
     return { units, low, out };
   }, [stock]);
 
-  // Search and vehicle filters, before the status filter (so the pill counts stay accurate)
   const stockBase = useMemo(
     () =>
       stock.filter(s => {
@@ -981,6 +1112,28 @@ export default function InventoryPage() {
     setWarehouseId("");
   }
 
+  const headerActions = canEdit && (
+    <>
+      {tab === "stock" ? (
+        <>
+          <button type="button" onClick={() => setShowTransfer(true)} className={btnOutline}>
+            <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+            Transfer
+          </button>
+          <button type="button" onClick={() => setShowAddStock(true)} className={btnPrimary}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add stock
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={() => setShowAddProduct(true)} className={btnPrimary}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Add product
+        </button>
+      )}
+    </>
+  );
+
   /* ---------------- render ---------------- */
 
   return (
@@ -988,19 +1141,16 @@ export default function InventoryPage() {
       <PageHeader
         title="Inventory"
         description="Stock levels by warehouse and the product catalogue"
+        actions={headerActions || undefined}
       />
 
       <StatStrip items={kpis} loading={loading} className="mb-6" />
 
-      {/* Tabs and section-specific actions */}
-      <div className="mb-6 flex flex-col gap-3 border-b border-gray-200 sm:flex-row sm:items-end sm:justify-between">
-        <div
-          role="tablist"
-          aria-label="Inventory sections"
-          className="scrollbar-none -mb-px flex min-w-0 gap-1 overflow-x-auto"
-        >
+      {/* Tabs */}
+      <div className="mb-6 border-b border-gray-200">
+        <div role="tablist" aria-label="Inventory sections" className="scrollbar-none -mb-px flex gap-1 overflow-x-auto">
           {([
-            { key: "stock", label: "Stock levels", count: stock.length },
+            { key: "stock", label: "Stock levels", count: allStock.length },
             { key: "products", label: "Product catalogue", count: products.length },
           ] as { key: InventoryTab; label: string; count: number }[]).map(t => (
             <button
@@ -1023,28 +1173,6 @@ export default function InventoryPage() {
             </button>
           ))}
         </div>
-
-        {canEdit && (
-          <div className="flex flex-shrink-0 items-center gap-2 pb-2 sm:pb-1">
-            {tab === "stock" ? (
-              <>
-                <button type="button" onClick={() => setShowTransfer(true)} className={btnOutline}>
-                  <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-                  Transfer
-                </button>
-                <button type="button" onClick={() => setShowAddStock(true)} className={btnPrimary}>
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  Add stock
-                </button>
-              </>
-            ) : (
-              <button type="button" onClick={() => setShowAddProduct(true)} className={btnPrimary}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Add product
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Filters */}
@@ -1055,7 +1183,7 @@ export default function InventoryPage() {
         )}
       >
         <div>
-          <label htmlFor="inventory-search" className="mb-1 block text-sm font-medium text-gray-700">
+          <label htmlFor="inventory-search" className="mb-1.5 block text-sm font-medium text-gray-700">
             Search
           </label>
           <div className="relative">
@@ -1069,7 +1197,7 @@ export default function InventoryPage() {
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder={tab === "stock" ? "Product name or SKU" : "Search products"}
-              className="h-[42px] w-full rounded-xl border border-gray-200 bg-white pl-9 pr-3 text-sm text-gray-900 placeholder:text-gray-500 focus:border-blue-950 focus:outline-none focus:ring-2 focus:ring-brand-100"
+              className="h-11 w-full rounded-lg border border-gray-300 bg-white pl-9 pr-3 text-base text-gray-900 placeholder:text-gray-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 sm:h-10 sm:text-sm"
             />
           </div>
         </div>
@@ -1135,7 +1263,7 @@ export default function InventoryPage() {
                 <p className="text-sm font-medium text-gray-900">
                   {hasStockFilters ? "No stock matches these filters" : "No stock recorded yet"}
                 </p>
-                <p className="mt-1 text-sm text-gray-500">
+                <p className="mt-1 text-sm text-gray-600">
                   {hasStockFilters
                     ? "Try a different search or clear the filters."
                     : "Add stock to a warehouse to start tracking levels."}
@@ -1209,7 +1337,7 @@ export default function InventoryPage() {
                 <p className="text-sm font-medium text-gray-900">
                   {q || vehicle ? "No products match" : "No products yet"}
                 </p>
-                <p className="mt-1 text-sm text-gray-500">
+                <p className="mt-1 text-sm text-gray-600">
                   {q || vehicle
                     ? "Try a different search or vehicle type."
                     : "Add your first product to the catalogue."}
@@ -1251,10 +1379,9 @@ export default function InventoryPage() {
                             {p.name}
                           </p>
                           <Badge>{typeLabel(p.type)}</Badge>
-                          {p.active === false && <Badge variant="warning">Inactive</Badge>}
-                          {p.active === true && <Badge variant="success">Active</Badge>}
+                          {p.active === false && <Badge variant="danger">Inactive</Badge>}
                         </div>
-                        <p className="mt-0.5 text-xs text-gray-500">
+                        <p className="mt-0.5 text-xs text-gray-600">
                           {p.sku} · {p.brand} · Rs {p.unitPrice?.toLocaleString()}
                         </p>
                       </div>
@@ -1265,18 +1392,9 @@ export default function InventoryPage() {
                             <Pencil className="h-4 w-4" aria-hidden="true" />
                             Edit
                           </button>
-
-                          <button
-                            type="button"
-                            onClick={() => toggleProductActive(p)}
-                            className={`${btnSmall} ${p.active === false
-                                ? "text-green-700 hover:bg-green-50 border-green-200"
-                                : "text-red-700 hover:bg-red-50 border-red-200"
-                              }`}
-                          >
+                          <button type="button" onClick={() => toggleProductActive(p)} className={btnSmall}>
                             {p.active === false ? "Activate" : "Deactivate"}
                           </button>
-
                           {isAdmin && (
                             <button
                               type="button"
@@ -1285,7 +1403,7 @@ export default function InventoryPage() {
                               title="Delete product"
                               className={btnIcon}
                             >
-                              <Trash2 className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
                             </button>
                           )}
                         </div>
@@ -1299,12 +1417,13 @@ export default function InventoryPage() {
         </>
       )}
 
-      {/* Modals */}
-      {showTransfer && <TransferModal stock={stock} onClose={() => setShowTransfer(false)} />}
+      {/* Popups */}
+      {showTransfer && <TransferModal stock={allStock} onClose={() => setShowTransfer(false)} />}
 
       {showAddStock && (
         <AddStockModal
           products={products.filter(p => p.active !== false)}
+          stock={allStock}
           onClose={() => setShowAddStock(false)}
           onStockChanged={handleStockChanged}
         />
