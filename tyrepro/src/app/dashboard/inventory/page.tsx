@@ -997,7 +997,8 @@ export default function InventoryPage() {
 
   async function toggleProductActive(p: Product) {
     await updateDoc(doc(productsCol, p.id), {
-      active: !p.active,
+      // Products without an explicit active flag are treated as active.
+      active: p.active === false,
       updatedAt: serverTimestamp(),
     });
   }
@@ -1383,7 +1384,9 @@ export default function InventoryPage() {
                             {p.name}
                           </p>
                           <Badge>{typeLabel(p.type)}</Badge>
-                          {p.active === false && <Badge variant="danger">Inactive</Badge>}
+                          {p.active === false
+                            ? <Badge variant="danger">Inactive</Badge>
+                            : <Badge variant="success">Active</Badge>}
                         </div>
                         <p className="mt-0.5 text-xs text-gray-600">
                           {p.sku} · {p.brand} · Rs {p.unitPrice?.toLocaleString()}
@@ -1396,7 +1399,16 @@ export default function InventoryPage() {
                             <Pencil className="h-4 w-4" aria-hidden="true" />
                             Edit
                           </button>
-                          <button type="button" onClick={() => toggleProductActive(p)} className={btnSmall}>
+                          <button
+                            type="button"
+                            onClick={() => toggleProductActive(p)}
+                            className={cn(
+                              btnSmall,
+                              p.active === false
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100 hover:text-emerald-800"
+                                : "border-red-200 bg-red-50 text-red-700 hover:border-red-300 hover:bg-red-100 hover:text-red-800"
+                            )}
+                          >
                             {p.active === false ? "Activate" : "Deactivate"}
                           </button>
                           {isAdmin && (
