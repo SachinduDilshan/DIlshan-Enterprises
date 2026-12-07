@@ -1,77 +1,60 @@
 import { NextRequest, NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
+import {
+  ApiError, ROLES, adminAuth, adminDb, errorResponse, requireAdmin,
+} from "@/lib/firebaseAdmin";
 
-// Dynamically import firebase-admin to avoid edge runtime issues
-async function getAdminAuth() {
-  const { getAuth } = await import("firebase-admin/auth");
-  const { getApps, initializeApp, cert } = await import("firebase-admin/app");
-  const { getFirestore } = await import("firebase-admin/firestore");
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-  if (getApps().length === 0) {
-    initializeApp({
-      credential: cert({
-        projectId:   process.env.FIREBASE_ADMIN_PROJECT_ID!,
-        clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL!,
-        privateKey:  process.env.FIREBASE_ADMIN_PRIVATE_KEY!.replace(/\\n/g, "\n"),
-      }),
-    });
-  }
-
-  return { auth: getAuth(), db: getFirestore() };
-}
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { name, email, role, password } = body;
+    await requireAdmin(req);
 
-    if (!name || !email || !role || !password) {
-      return NextResponse.json(
-        { error: "Name, email, role and password are required." },
-        { status: 400 }
-      );
+    const body = await req.json().catch(() => ({}));
+    const name = String(body.name ?? "").trim();
+    const email = String(body.email ?? "").trim().toLowerCase();
+    const phone = String(body.phone ?? "").trim();
+    const role = String(body.role ?? "");
+    const password = String(body.password ?? "");
+
+    if (name.length < 2) throw new ApiError(400, "Enter the person's full name.");
+    if (!EMAIL.test(email)) throw new ApiError(400, "Enter a valid email address.");
+    if (!ROLES.includes(role as (typeof ROLES)[number])) throw new ApiError(400, "Choose a role.");
+    if (password.length < 6) throw new ApiError(400, "The password must be at least 6 characters.");
+    if (phone) {
+      const digits = phone.replace(/\D/g, "");
+      if (digits.length < 9 || digits.length > 12) throw new ApiError(400, "Enter a valid phone number.");
     }
 
-    if (password.length < 6) {
-      return NextResponse.json(
-        { error: "Password must be at least 6 characters." },
-        { status: 400 }
-      );
-    }
-
-    const { auth, db } = await getAdminAuth();
-
-    // Create Firebase Auth user with the provided password
-    const userRecord = await auth.createUser({
+    const user = await adminAuth().createUser({
       email,
-      displayName: name,
       password,
-    });
-
-    // Write Firestore profile
-    await db.collection("users").doc(userRecord.uid).set({
-      uid:         userRecord.uid,
-      email,
       displayName: name,
-      role,
-      active:      true,
-      createdAt:   new Date(),
+      disabled: false,
     });
 
-    return NextResponse.json({ uid: userRecord.uid, success: true });
+    try {
+      await adminDb().collection("users").doc(user.uid).set({
+        uid: user.uid,
+        email,
+        displayName: name,
+        phone: phone || null,
+        role,
+        active: true,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    } catch (err) {
+      // Do not leave a login with no profile behind
+      await adminAuth().deleteUser(user.uid).catch(() => {});
+      throw err;
+    }
 
-  } catch (err: any) {
-    console.error("Create user error:", err);
-
-    // Return friendly error messages
-    const friendlyErrors: Record<string, string> = {
-      "auth/email-already-exists": "An account with this email already exists.",
-      "auth/invalid-email":        "Invalid email address.",
-      "auth/weak-password":        "Password is too weak. Use at least 6 characters.",
-    };
-
-    return NextResponse.json(
-      { error: friendlyErrors[err.code] ?? err.message ?? "Failed to create account." },
-      { status: 500 }
-    );
+    return NextResponse.json({ uid: user.uid });
+  } catch (err) {
+    return errorResponse(err);
   }
 }
