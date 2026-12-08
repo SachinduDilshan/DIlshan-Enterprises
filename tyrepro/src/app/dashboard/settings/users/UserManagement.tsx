@@ -685,10 +685,12 @@ export default function UserManagement() {
                         type="button"
                         onClick={() => setEditing(u)}
                         disabled={busy}
-                        className={btnSmall}
+                        aria-label="Edit staff account"
+                        title="Edit"
+                        className="inline-flex h-9 w-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-0 sm:px-3 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Pencil className="h-4 w-4" aria-hidden="true" />
-                        Edit
+                        <span className="hidden sm:inline">Edit</span>
                       </button>
 
                       {!isMe && (
