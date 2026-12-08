@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot } from "firebase/firestore";
-import { Pencil, Search, Shield, Trash2, UserPlus } from "lucide-react";
+import { Pencil, Search, Shield, Trash2, UserPlus, UserX } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { adminFetch } from "@/lib/adminApi";
 import { useAuth } from "@/hooks/useAuth";
@@ -750,9 +750,7 @@ export default function UserManagement() {
           title="Deactivate account?"
           description={`${toDeactivate.displayName} (${toDeactivate.email}) will be signed out and cannot sign in until you activate the account again. Their records are kept.`}
           confirmLabel="Deactivate"
-          icon={Shield}
-          iconBg="bg-amber-50"
-          iconColor="text-amber-700"
+          confirmClassName="bg-red-600 text-white hover:bg-red-700"
           onConfirm={() => confirmDeactivate(toDeactivate)}
           onCancel={() => setToDeactivate(null)}
         />
