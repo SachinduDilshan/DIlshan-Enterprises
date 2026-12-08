@@ -659,7 +659,16 @@ export default function UserManagement() {
                           <Badge variant={ROLE_VARIANT[u.role] ?? "default"}>
                             {ROLE_LABEL[u.role] ?? u.role}
                           </Badge>
-                          {inactive && <Badge variant="danger">Inactive</Badge>}
+                          <span
+                            className={cn(
+                              "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                              inactive
+                                ? "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200"
+                                : "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200"
+                            )}
+                          >
+                            {inactive ? "Inactive" : "Active"}
+                          </span>
                         </div>
                         <p className="truncate text-xs text-gray-600">
                           {u.email}
@@ -689,7 +698,7 @@ export default function UserManagement() {
                               type="button"
                               onClick={() => setActive(u, true)}
                               disabled={busy}
-                              className="inline-flex h-9 items-center rounded-lg bg-brand-600 px-3 text-sm font-medium text-white transition-colors hover:bg-brand-700 disabled:opacity-60"
+                              className="inline-flex h-9 items-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-medium text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-100 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {busy ? "Saving..." : "Activate"}
                             </button>
@@ -698,7 +707,7 @@ export default function UserManagement() {
                               type="button"
                               onClick={() => setToDeactivate(u)}
                               disabled={busy}
-                              className={btnSmall}
+                              className="inline-flex h-9 items-center rounded-lg border border-red-200 bg-red-50 px-3 text-sm font-medium text-red-700 transition-colors hover:border-red-300 hover:bg-red-100 hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               Deactivate
                             </button>
