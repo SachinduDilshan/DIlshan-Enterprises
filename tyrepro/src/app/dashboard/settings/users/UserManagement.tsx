@@ -750,6 +750,9 @@ export default function UserManagement() {
           title="Deactivate account?"
           description={`${toDeactivate.displayName} (${toDeactivate.email}) will be signed out and cannot sign in until you activate the account again. Their records are kept.`}
           confirmLabel="Deactivate"
+          icon={UserX}
+          iconBg="bg-red-50"
+          iconColor="text-red-600"
           confirmClassName="bg-red-600 text-white hover:bg-red-700"
           onConfirm={() => confirmDeactivate(toDeactivate)}
           onCancel={() => setToDeactivate(null)}
