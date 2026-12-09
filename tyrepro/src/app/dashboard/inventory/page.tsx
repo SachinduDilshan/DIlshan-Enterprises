@@ -395,6 +395,7 @@ function AddStockModal({
           });
         }
       });
+      logActivity("stock.add", { type: "stock", id: stockDocId, label: `${selectedProduct?.name ?? ""} · ${whLabel(warehouseId)}` }, `${qty} units`);
 
       onStockChanged();
       onClose();
@@ -574,6 +575,7 @@ function TransferModal({ stock, onClose }: { stock: Stock[]; onClose: () => void
         transferDate: serverTimestamp(),
         completedAt: serverTimestamp(),
       });
+      logActivity("stock.transfer", { type: "stock", id: transferRef.id, label: selected.productName }, `${qty} units, ${fromLabel} to ${toLabel}`);
 
       onClose();
     } catch (err: any) {
@@ -711,6 +713,11 @@ function ProductModal({ existing, onClose }: { existing?: Product; onClose: () =
           unitPrice, active: true, createdAt: serverTimestamp(),
         });
       }
+      logActivity(existing ? "product.update" : "product.create", {
+        type: "product",
+        id: existing?.id,
+        label: finalName,
+      });
       onClose();
     } catch (err: any) {
       setErrors({ form: err?.message ?? "Could not save the product." });
@@ -990,22 +997,26 @@ export default function InventoryPage() {
   }
 
   async function handleDeleteProduct(p: Product) {
+    logActivity("product.delete", { type: "product", id: p.id, label: p.name });
     await deleteDoc(doc(productsCol, p.id));
     setDeleteProduct(undefined);
   }
 
   async function handleDeleteStock(s: Stock) {
+    logActivity("stock.delete", { type: "stock", id: s.id, label: `${s.productName} · ${s.warehouseName}` });
     await deleteDoc(doc(stockCol, s.id));
     setDeleteStock(undefined);
   }
 
   async function toggleProductActive(p: Product) {
+    logActivity(p.active === false ? "product.activate" : "product.deactivate", { type: "product", id: p.id, label: p.name });
     await updateDoc(doc(productsCol, p.id), {
       // Products without an explicit active flag are treated as active.
       active: p.active === false,
       updatedAt: serverTimestamp(),
     });
   }
+  
 
   /* ---------------- derived ---------------- */
 
