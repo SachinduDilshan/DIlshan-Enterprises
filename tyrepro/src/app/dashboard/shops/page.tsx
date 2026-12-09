@@ -78,7 +78,7 @@ export default function ShopsPage() {
 
   async function handleDelete(shop: Shop) {
     await deleteDoc(doc(db, "shops", shop.id));
-    logActivity("shop.delete", { type: "shop", id: shop.id, label: shop.name ?? "" }, `${shop.name} · ${shop.city}`);
+    logActivity("shop.delete", { type: "shop", id: shop.id, label: `${shop.name} · ${shop.city}` }, `${shop.name} · ${shop.city}`);
     setToDelete(null);
   }
 

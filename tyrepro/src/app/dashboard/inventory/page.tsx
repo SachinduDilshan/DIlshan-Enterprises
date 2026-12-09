@@ -24,6 +24,7 @@ import { StatStrip } from "@/components/ui/StatStrip";
 import type { StatItem } from "@/components/ui/StatStrip";
 import { cn } from "@/lib/utils";
 import type { Product, Stock, TyreType } from "@/types";
+import { logActivity } from "@/lib/activityClient";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -243,6 +244,9 @@ function AdjustStockModal({
         adjustedAt: serverTimestamp(),
       });
 
+      logActivity(adding ? "stock.adjust_add" : "stock.adjust_remove", {
+        type: "stock",
+        id: item.id, label: `${item.productName} · ${item.warehouseName}` }, `${qty} units${reason.trim() ? ` · ${reason.trim()}` : ""}`);
       onStockChanged();
       onClose();
     } catch (err: any) {
