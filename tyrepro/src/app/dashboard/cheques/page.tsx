@@ -21,7 +21,8 @@ import type { StatItem } from "@/components/ui/StatStrip";
 import { triggerAlerts } from "@/lib/triggerAlerts";
 import { cn, formatDate, formatLKR } from "@/lib/utils";
 import type { Cheque } from "@/types";
-
+import { logActivity } from "@/lib/activityClient";
+import { log } from "console";
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
@@ -126,7 +127,9 @@ function RescheduleModal({ cheque, onClose }: { cheque: Cheque; onClose: () => v
         }),
         updatedAt: serverTimestamp(),
       });
+      logActivity("cheque.reschedule", { type: "cheque", id: cheque.id, label: `${cheque.shopName} · ${cheque.bank} #${cheque.chequeNo}` }, `${formatDate(cheque.dueDate)} to ${newDate}: ${reason}`);
       onClose();
+
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -320,6 +323,7 @@ function EditChequeModal({ cheque, onClose }: { cheque: Cheque; onClose: () => v
         amount: Number(amount),
         updatedAt: serverTimestamp(),
       });
+      logActivity("cheque.edit", { type: "cheque", id: cheque.id, label: `${cheque.shopName} · ${cheque.invoiceNo}` }, formatLKR(cheque.amount));
       onClose();
     } catch (err: any) {
       setError(err.message);
@@ -516,10 +520,12 @@ export default function ChequesPage() {
     }
     triggerAlerts();
     setToDeposit(null);
+    logActivity("cheque.deposit", { type: "cheque", id: cheque.id, label: `${cheque.shopName} · ${cheque.bank} #${cheque.chequeNo}` }, formatLKR(cheque.amount));
   }
 
   async function handleDelete(cheque: Cheque) {
     await deleteDoc(doc(collection(db, "cheques"), cheque.id));
+    logActivity("cheque.delete", { type: "cheque", id: cheque.id, label: `${cheque.shopName} · ${cheque.bank} #${cheque.chequeNo}` }, formatLKR(cheque.amount));
     setToDelete(null);
   }
 

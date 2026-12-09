@@ -12,6 +12,7 @@ import { Dropdown } from "@/components/ui/Dropdown";
 import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
+import { logActivity } from "@/lib/activityClient";
 
 const WAREHOUSES = [
   { value: "anuradhapura", label: "Anuradhapura" },
@@ -91,6 +92,7 @@ export default function NewShopPage() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      logActivity("shop.create", { type: "shop", id: ref.id, label: name.trim() }, `${name.trim()} · ${city.trim()}`);
       router.push(`/dashboard/shops/${ref.id}`);
     } catch (err) {
       console.error("Add shop error:", err);
