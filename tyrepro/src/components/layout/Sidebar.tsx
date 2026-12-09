@@ -14,6 +14,8 @@ import { NotificationBell } from "@/components/ui/NotificationBell";
 import { SignOutDialog } from "@/components/ui/SignOutDialog";
 import { Logo } from "@/components/ui/Logo";
 import { cn } from "@/lib/utils";
+import { Activity, History } from "lucide-react";
+import { endSession } from "@/lib/activityClient";
 
 /* Sidebar look. Change these values to adjust the background. */
 
@@ -54,6 +56,8 @@ const NAV_SECTIONS = [
     items: [
       { href: "/dashboard/reports", label: "Reports", icon: BarChart3, roles: ["admin", "sales_rep"] },
       { href: "/dashboard/settings", label: "Settings", icon: Settings, roles: ["admin"] },
+      { href: "/dashboard/online", label: "Live users", icon: Activity, roles: ["admin"] },
+      { href: "/dashboard/activity", label: "Activity log", icon: History, roles: ["admin"] },
     ],
   },
 ];
@@ -90,6 +94,7 @@ export function Sidebar() {
   const [showLogout, setShowLogout] = useState(false);
 
   async function handleSignOut() {
+    await endSession();
     await signOut(auth);
     window.location.href = "/login";
   }

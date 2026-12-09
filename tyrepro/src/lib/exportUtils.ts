@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import {logActivity} from "@/lib/activityClient";
 
 /* ------------------------------------------------------------------ */
 /* Excel                                                               */
@@ -30,6 +31,7 @@ export function exportToExcel(
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, safeSheetName(sheetName));
   XLSX.writeFile(book, `${fileName}.xlsx`);
+  logActivity("report.export_excel", { type: "report", label: fileName });
 }
 
 /* ------------------------------------------------------------------ */
@@ -197,4 +199,5 @@ export function exportToPDF(
   win.document.open();
   win.document.write(html);
   win.document.close();
+  logActivity("report.export_pdf", { type: "report", label: title }, subtitle);
 }
