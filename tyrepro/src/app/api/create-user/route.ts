@@ -3,6 +3,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import {
   ApiError, ROLES, adminAuth, adminDb, errorResponse, requireAdmin,
 } from "@/lib/firebaseAdmin";
+import { actorFor, writeLog } from "@/lib/activityServer";
+import { ROLE_NAME } from "@/lib/activityActions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +13,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin(req);
+    const callerUid = await requireAdmin(req);
 
     const body = await req.json().catch(() => ({}));
     const name = String(body.name ?? "").trim();
@@ -52,6 +54,14 @@ export async function POST(req: NextRequest) {
       await adminAuth().deleteUser(user.uid).catch(() => {});
       throw err;
     }
+
+    await writeLog(await actorFor(callerUid), "staff.create", {
+      req,
+      targetType: "staff",
+      targetId: user.uid,
+      targetLabel: `${name} (${email})`,
+      details: `Role: ${ROLE_NAME[role] ?? role}`,
+    });
 
     return NextResponse.json({ uid: user.uid });
   } catch (err) {

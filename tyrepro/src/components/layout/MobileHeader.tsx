@@ -10,6 +10,7 @@ import { NotificationBell } from "@/components/ui/NotificationBell";
 import { SignOutDialog } from "@/components/ui/SignOutDialog";
 import { Logo } from "@/components/ui/Logo";
 import { NAV_COLOR } from "@/lib/theme";
+import {endSession} from "@/lib/activityClient";
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "Admin",
@@ -64,6 +65,7 @@ export function MobileHeader() {
 
   async function handleSignOut() {
     // If this fails, the dialog shows the error and stays open
+    await endSession();
     await signOut(auth);
     window.location.href = "/login";
   }

@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { MobileHeader } from "@/components/layout/MobileHeader";
 import { LogoMark } from "@/components/ui/Logo";
+import { PresenceTracker } from "@/components/layout/PresenceTracker";
 
 const DRIVER_ALLOWED = ["/dashboard", "/dashboard/dispatch"];
 
@@ -66,6 +67,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
       <div className="relative z-30">
         <MobileNav />
+        <PresenceTracker />
       </div>
     </div>
   );
