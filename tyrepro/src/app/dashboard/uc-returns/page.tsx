@@ -22,6 +22,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { StatStrip } from "@/components/ui/StatStrip";
 import type { StatItem } from "@/components/ui/StatStrip";
+import { logActivity } from "@/lib/activityClient";
 import { cn, formatLKR } from "@/lib/utils";
 import type { UCReturn, UCReturnStatus } from "@/types";
 
@@ -63,6 +64,7 @@ interface NextAction {
   label: string;
   icon: React.ElementType;
   message: string;
+  logAction: string; // the name this step goes by in the activity log
   fields: () => Record<string, any>;
   undo: Record<string, any>;
 }
@@ -72,6 +74,7 @@ const NEXT_ACTIONS: Partial<Record<UCReturnStatus, NextAction>> = {
     label: "Mark sent to CEAT",
     icon: Send,
     message: "Marked as sent to CEAT",
+    logAction: "return.sent_to_ceat",
     fields: () => ({ status: "sent_to_supplier", sentToSupplierAt: Timestamp.now() }),
     undo: { status: "approved", sentToSupplierAt: null },
   },
@@ -79,6 +82,7 @@ const NEXT_ACTIONS: Partial<Record<UCReturnStatus, NextAction>> = {
     label: "Confirm CEAT acknowledged",
     icon: Check,
     message: "Marked as acknowledged by CEAT",
+    logAction: "return.ceat_acknowledged",
     fields: () => ({ status: "awaiting_replacement" }),
     undo: { status: "sent_to_supplier" },
   },
@@ -86,6 +90,7 @@ const NEXT_ACTIONS: Partial<Record<UCReturnStatus, NextAction>> = {
     label: "Mark replacement received",
     icon: PackageCheck,
     message: "Marked replacement received",
+    logAction: "return.replacement_received",
     fields: () => ({ status: "closed", replacementReceivedAt: Timestamp.now() }),
     undo: { status: "awaiting_replacement", replacementReceivedAt: null },
   },
@@ -138,6 +143,11 @@ function followUp(uc: UC): { kind: "waiting" | "late"; days: number } | null {
   return null;
 }
 
+// The name shown for a return in the activity log
+function logLabel(uc: UC): string {
+  return `${uc.shopName} · ${uc.productName}`;
+}
+
 const btnPrimary =
   "inline-flex h-10 items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60";
 const btnIcon =
@@ -149,6 +159,7 @@ const btnIcon =
 
 interface UndoState {
   ucId: string;
+  label: string;
   prevFields: Record<string, any>;
   message: string;
   countdown: number;
@@ -220,6 +231,22 @@ function EditUCModal({ uc, onClose }: { uc: UC; onClose: () => void }) {
         updatedAt: serverTimestamp(),
       };
       await updateDoc(doc(ucReturnsCol, uc.id), update);
+
+      // Record what was changed
+      const oldPrice = Number(uc.unitPrice) || 0;
+      const changes: string[] = [];
+      if (qty !== uc.qty) changes.push(`Quantity ${uc.qty} to ${qty}`);
+      if (unitPrice !== oldPrice) changes.push(`Unit price ${formatLKR(oldPrice)} to ${formatLKR(unitPrice)}`);
+      if (reason !== uc.reason) {
+        changes.push(`Reason ${REASON_LABELS[uc.reason] ?? uc.reason} to ${REASON_LABELS[reason] ?? reason}`);
+      }
+      if ((notes.trim() || null) !== (uc.reasonNotes?.trim() || null)) changes.push("Notes changed");
+      logActivity(
+        "return.update",
+        { type: "return", id: uc.id, label: logLabel(uc) },
+        changes.length > 0 ? changes.join("; ") : undefined
+      );
+
       onClose();
     } catch (err: any) {
       setError(err.message);
@@ -553,7 +580,14 @@ export default function UCReturnsPage() {
         ...action.fields(),
         updatedAt: serverTimestamp(),
       });
-      setUndo({ ucId: uc.id, prevFields: action.undo, message: action.message, countdown: 10 });
+      logActivity(action.logAction, { type: "return", id: uc.id, label: logLabel(uc) });
+      setUndo({
+        ucId: uc.id,
+        label: logLabel(uc),
+        prevFields: action.undo,
+        message: action.message,
+        countdown: 10,
+      });
       setTimeout(() => refreshAlerts(), 1500);
     } catch (err) {
       console.error("UC action error:", err);
@@ -565,10 +599,11 @@ export default function UCReturnsPage() {
 
   async function handleUndo() {
     if (!undo) return;
-    const { ucId, prevFields } = undo;
+    const { ucId, prevFields, label, message } = undo;
     setUndo(null);
     try {
       await updateDoc(doc(ucReturnsCol, ucId), { ...prevFields, updatedAt: serverTimestamp() });
+      logActivity("return.undo", { type: "return", id: ucId, label }, `Reversed: ${message}`);
       setTimeout(() => refreshAlerts(), 1500);
     } catch (err) {
       console.error("UC undo error:", err);
@@ -578,6 +613,11 @@ export default function UCReturnsPage() {
 
   async function handleDelete(uc: UC) {
     await deleteDoc(doc(ucReturnsCol, uc.id));
+    logActivity(
+      "return.delete",
+      { type: "return", id: uc.id, label: logLabel(uc) },
+      `${formatLKR(valueOf(uc))} · ${REASON_LABELS[uc.reason] ?? uc.reason}`
+    );
     setToDelete(null);
   }
 
