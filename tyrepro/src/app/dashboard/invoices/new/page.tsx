@@ -24,6 +24,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { triggerAlerts } from "@/lib/triggerAlerts";
 import type { Invoice } from "@/types";
+import {logActivity} from "@/lib/activityClient";
 
 /* ------------------------------------------------------------------ */
 /* Types and constants                                                 */
@@ -346,7 +347,8 @@ export default function NewInvoicePage() {
         } catch { }
       }
 
-      router.push(`/dashboard/invoices/${invoiceRef.id}`);
+      router.push(`/dashboard/invoices/${invoiceRef.id}`)
+      logActivity("invoice.create", { type: "invoice", id: invoiceRef.id, label: `${invoiceNo}${selectedShop?.name ?? ""}` }, `${formatLKR(total)} · ${paymentType}`);
       triggerAlerts();
     } catch (err: any) {
       setError(err.message);

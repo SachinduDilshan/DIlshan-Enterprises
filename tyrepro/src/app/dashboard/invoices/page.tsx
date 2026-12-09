@@ -19,6 +19,7 @@ import { StatStrip } from "@/components/ui/StatStrip";
 import type { StatItem } from "@/components/ui/StatStrip";
 import { cn, formatLKR } from "@/lib/utils";
 import type { Invoice, InvoiceStatus } from "@/types";
+import { logActivity } from "@/lib/activityClient";
 
 /* ------------------------------------------------------------------ */
 /* Constants and helpers                                               */
@@ -215,6 +216,7 @@ export default function InvoicesPage() {
 
   async function handleDelete(invoice: Invoice) {
     await deleteDoc(doc(collection(db, "invoices"), invoice.id));
+    logActivity("invoice.delete", { type: "invoice", id: invoice.id, label: `${invoice.invoiceNo} · ${invoice.shopName}` }, formatLKR(invoice.totalAmount));
     setInvoices(prev => prev.filter(i => i.id !== invoice.id));
     setMonthRows(prev => prev.filter(r => r.id !== invoice.id));
     setToDelete(null);
