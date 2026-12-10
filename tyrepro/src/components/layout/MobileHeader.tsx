@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { LogOut } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { LogOut, Settings } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
@@ -10,7 +11,7 @@ import { NotificationBell } from "@/components/ui/NotificationBell";
 import { SignOutDialog } from "@/components/ui/SignOutDialog";
 import { Logo } from "@/components/ui/Logo";
 import { NAV_COLOR } from "@/lib/theme";
-import {endSession} from "@/lib/activityClient";
+import { endSession } from "@/lib/activityClient";
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "Admin",
@@ -27,9 +28,13 @@ function initialsOf(name?: string): string {
 
 export function MobileHeader() {
   const { appUser } = useAuth();
+  const pathname = usePathname();
 
   const role = appUser?.role ?? "sales_rep";
   const canSeeAlerts = role === "admin" || role === "sales_rep";
+  const canSeeSettings = role === "admin";
+  const settingsActive =
+    pathname === "/dashboard/settings" || pathname.startsWith("/dashboard/settings/");
   const displayName = appUser?.displayName ?? "User";
   const initials = initialsOf(appUser?.displayName);
 
@@ -88,6 +93,23 @@ export function MobileHeader() {
 
         {/* Actions */}
         <div ref={menuRef} className="relative flex items-center gap-2">
+          {canSeeSettings && (
+            <Link
+              href="/dashboard/settings"
+              aria-label="Settings"
+              aria-current={settingsActive ? "page" : undefined}
+              title="Settings"
+              onClick={() => setMenuOpen(false)}
+              className={`flex h-10 w-10 items-center justify-center rounded-lg border text-white transition-colors active:scale-95 ${
+                settingsActive
+                  ? "border-white/30 bg-white/25"
+                  : "border-white/10 bg-white/10 text-white/85 hover:bg-white/20"
+              }`}
+            >
+              <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
+            </Link>
+          )}
+
           {canSeeAlerts && <NotificationBell position="mobile-header" />}
 
           <button
@@ -97,8 +119,9 @@ export function MobileHeader() {
             aria-label={`Account menu for ${displayName}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 transition-colors active:scale-95 ${menuOpen ? "bg-white/25 ring-white/30" : "bg-indigo-500/40 ring-white/10"
-              }`}
+            className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 transition-colors active:scale-95 ${
+              menuOpen ? "bg-white/25 ring-white/30" : "bg-indigo-500/40 ring-white/10"
+            }`}
           >
             {initials}
           </button>
