@@ -34,7 +34,6 @@ const MORE_ITEMS: NavItem[] = [
   { href: "/dashboard/cheques", label: "Cheques", icon: CalendarClock, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/uc-returns", label: "Returns", icon: RotateCcw, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/reports", label: "Reports", icon: BarChart3, roles: ["admin", "sales_rep"] },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings, roles: ["admin"] },
   { href: "/dashboard/online", label: "Live users", icon: Activity, roles: ["admin"] },
   { href: "/dashboard/activity", label: "Activity", icon: History, roles: ["admin"] },
 ];
