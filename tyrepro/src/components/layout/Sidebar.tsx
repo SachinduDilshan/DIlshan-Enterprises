@@ -132,13 +132,13 @@ export function Sidebar() {
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 overflow-y-auto py-2">
+      <nav className="sidebar-scroll flex-1 overflow-y-auto py-2">
         {NAV_SECTIONS.map(section => {
           const items = section.items.filter(item => item.roles.includes(role));
           if (items.length === 0) return null;
           return (
             <div key={section.label}>
-              <p className="px-4 pb-1 pt-4 text-[10px] font-medium uppercase tracking-wider text-white/55">
+              <p className="px-4 pb-1 pt-4 text-[10px] font-medium uppercase tracking-wider text-white/55 [@media(max-height:900px)]:pt-3">
                 {section.label}
               </p>
               {items.map(({ href, label, icon: Icon }) => {
@@ -146,7 +146,7 @@ export function Sidebar() {
                 return (
                   <Link key={href} href={href}
                     className={cn(
-                      "relative flex items-center gap-2.5 px-4 py-2 text-[13px] transition-colors",
+                      "relative flex items-center gap-2.5 px-4 py-2 text-[13px] transition-colors [@media(max-height:900px)]:py-1.5",
                       active
                         ? "bg-white/35 text-white"
                         : "text-white/55 hover:bg-white/20 hover:text-white/90"
@@ -165,8 +165,10 @@ export function Sidebar() {
       </nav>
 
       {/* Live Clock */}
-      <div className="border-t border-white/10 px-4 py-3">
-        <div className="rounded-lg bg-white/10 px-3 py-2.5 backdrop-blur-sm">
+      {/* Live Clock */}
+      <div className="border-t border-white/10 px-4 py-3 [@media(max-height:900px)]:py-2">
+        {/* Full card on taller screens */}
+        <div className="rounded-lg bg-white/10 px-3 py-2.5 backdrop-blur-sm [@media(max-height:900px)]:hidden">
           <p className="text-[10px] uppercase tracking-wider text-white/55">
             Local Time
           </p>
@@ -179,8 +181,14 @@ export function Sidebar() {
             {formattedDate}
           </p>
         </div>
-      </div>
 
+        {/* One line on shorter screens */}
+        <p className="hidden items-center justify-between text-xs text-white/70 [@media(max-height:900px)]:flex">
+          <span className="font-medium text-white">{formattedTime}</span>
+          <span>{formattedDate}</span>
+        </p>
+      </div>
+      
       {/* User */}
       <div className="border-t border-white/10 px-3 py-3">
         <div className="flex items-center gap-2.5 px-2">
