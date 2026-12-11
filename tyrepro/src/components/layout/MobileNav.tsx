@@ -27,7 +27,6 @@ const TABS: NavItem[] = [
   { href: "/dashboard/invoices", label: "Invoice", icon: FileText, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/inventory", label: "Stock", icon: Package, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/cheques", label: "Cheques", icon: CalendarClock, roles: ["admin", "sales_rep"] },
-
 ];
 
 const MORE_ITEMS: NavItem[] = [
@@ -43,7 +42,7 @@ export function MobileNav() {
   const pathname = usePathname();
   const { appUser } = useAuth();
   const role = appUser?.role ?? "sales_rep";
-
+  
   const [mounted, setMounted] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
