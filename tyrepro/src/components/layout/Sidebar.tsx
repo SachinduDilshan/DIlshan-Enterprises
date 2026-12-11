@@ -55,7 +55,6 @@ const NAV_SECTIONS = [
     label: "Admin",
     items: [
       { href: "/dashboard/reports", label: "Reports", icon: BarChart3, roles: ["admin", "sales_rep"] },
-      { href: "/dashboard/settings", label: "Settings", icon: Settings, roles: ["admin"] },
       { href: "/dashboard/online", label: "Live users", icon: Activity, roles: ["admin"] },
       { href: "/dashboard/activity", label: "Activity log", icon: History, roles: ["admin"] },
     ],
@@ -188,24 +187,48 @@ export function Sidebar() {
           <span>{formattedDate}</span>
         </p>
       </div>
-      
+
       {/* User */}
       <div className="border-t border-white/10 px-3 py-3">
         <div className="flex items-center gap-2.5 px-2">
           <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-indigo-500/40 text-[11px] font-medium text-white">
             {appUser?.displayName?.[0]?.toUpperCase() ?? "U"}
           </div>
+
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[12px] font-medium text-white">{appUser?.displayName}</p>
-            <p className="text-[10px] capitalize text-white/60">{appUser?.role?.replace("_", " ")}</p>
+            <p className="truncate text-[12px] font-medium text-white">
+              {appUser?.displayName}
+            </p>
+            <p className="text-[10px] capitalize text-white/60">
+              {appUser?.role?.replace("_", " ")}
+            </p>
           </div>
+
+          {/* Settings - Admin Only */}
+          {role === "admin" && (
+            <Link
+              href="/dashboard/settings"
+              title="Settings"
+              aria-label="Settings"
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-md transition-colors",
+                isActive("/dashboard/settings")
+                  ? "bg-white/25 text-white"
+                  : "text-white/70 hover:bg-white/15 hover:text-white"
+              )}
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
+          )}
+
+          {/* Logout */}
           <button
             onClick={() => setShowLogout(true)}
             title="Sign out"
             aria-label="Sign out"
-            className="text-white/70 transition-colors hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-white/70 transition-colors hover:bg-white/15 hover:text-white"
           >
-            <LogOut className="h-3.5 w-3.5" />
+            <LogOut className="h-4 w-4" />
           </button>
         </div>
       </div>
