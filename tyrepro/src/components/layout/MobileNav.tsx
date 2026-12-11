@@ -26,13 +26,12 @@ const TABS: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard, roles: ["admin", "sales_rep", "driver"] },
   { href: "/dashboard/invoices", label: "Invoice", icon: FileText, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/inventory", label: "Stock", icon: Package, roles: ["admin", "sales_rep"] },
-  { href: "/dashboard/shops", label: "Shops", icon: Store, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/cheques", label: "Cheques", icon: CalendarClock, roles: ["admin", "sales_rep"] },
 
 ];
 
 const MORE_ITEMS: NavItem[] = [
-
+  { href: "/dashboard/shops", label: "Shops", icon: Store, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/uc-returns", label: "Returns", icon: RotateCcw, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/reports", label: "Reports", icon: BarChart3, roles: ["admin", "sales_rep"] },
   { href: "/dashboard/online", label: "Live users", icon: Activity, roles: ["admin"] },
