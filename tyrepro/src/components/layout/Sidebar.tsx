@@ -16,6 +16,7 @@ import { Logo } from "@/components/ui/Logo";
 import { cn } from "@/lib/utils";
 import { Activity, History } from "lucide-react";
 import { endSession } from "@/lib/activityClient";
+import { ThemeSwitcher } from "../ui/ThemeSwitcher";
 
 /* Sidebar look. Change these values to adjust the background. */
 
@@ -164,7 +165,6 @@ export function Sidebar() {
       </nav>
 
       {/* Live Clock */}
-      {/* Live Clock */}
       <div className="border-t border-white/10 px-4 py-3 [@media(max-height:900px)]:py-2">
         {/* Full card on taller screens */}
         <div className="rounded-lg bg-white/10 px-3 py-2.5 backdrop-blur-sm [@media(max-height:900px)]:hidden">
@@ -186,6 +186,11 @@ export function Sidebar() {
           <span className="font-medium text-white">{formattedTime}</span>
           <span>{formattedDate}</span>
         </p>
+      </div>
+
+      {/* Theme */}
+      <div className="border-t border-white/10 px-4 py-3 [@media(max-height:900px)]:py-2">
+        <ThemeSwitcher variant="navy" />
       </div>
 
       {/* User */}

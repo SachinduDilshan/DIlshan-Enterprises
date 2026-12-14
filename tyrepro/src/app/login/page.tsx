@@ -6,6 +6,7 @@ import { signInWithEmailAndPassword } from "firebase/auth";
 import { ArrowRight } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { Logo, LogoMark } from "@/components/ui/Logo";
+import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 
 const BANNER = "Images/ceat-dilshan-banner.png";
 const BANNER_POSITION = "50% 42%";
@@ -126,21 +127,26 @@ export default function LoginPage() {
       </aside>
 
       {/* Form side */}
-      <main className="relative flex flex-1 flex-col overflow-hidden bg-[#F7F8FC] px-6 py-5 sm:px-10 sm:py-6">
+      <main className="relative flex flex-1 flex-col overflow-hidden bg-page px-6 py-5 sm:px-10 sm:py-6">
+        <div className="absolute right-4 top-4 z-20 w-36">
+          <ThemeSwitcher iconsOnly />
+        </div>
+
+        
 
         {/* Faint tyre-ring watermark (desktop only) */}
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -right-40 hidden opacity-[0.05] lg:block">
-          <LogoMark size={560} />
+          <LogoMark variant="auto" size={560} />
         </div>
         <div aria-hidden="true" className="pointer-events-none absolute -left-32 -top-32 hidden opacity-[0.035] lg:block">
-          <LogoMark size={360} />
+          <LogoMark variant="auto" size={360} />
         </div>
 
         <div className="relative z-10 flex flex-1 flex-col items-center justify-center py-3">
 
           {/* Logo above the card (desktop only, phones show it in the strip) */}
           <div className="mb-8 hidden lg:block">
-            <Logo variant="color" size={56} />
+            <Logo variant="auto" size={56} />
           </div>
 
           <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-9">
