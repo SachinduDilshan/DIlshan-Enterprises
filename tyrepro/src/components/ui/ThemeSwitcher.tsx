@@ -45,10 +45,10 @@ export function ThemeSwitcher({
             aria-pressed={active}
             onClick={() => setTheme(value)}
             className={cn(
-              "flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors",
+              "flex h-7 flex-5 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors",
               active
                 ? navy
-                  ? "bg-white text-[#100c5f] shadow-sm"
+                  ? "bg-white text-gray-900 shadow-sm"
                   : "bg-white text-gray-900 shadow-sm"
                 : navy
                   ? "text-white/75 hover:text-white"
