@@ -12,6 +12,7 @@ import { SignOutDialog } from "@/components/ui/SignOutDialog";
 import { Logo } from "@/components/ui/Logo";
 import { NAV_COLOR } from "@/lib/theme";
 import { endSession } from "@/lib/activityClient";
+import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "Admin",
@@ -100,11 +101,10 @@ export function MobileHeader() {
               aria-current={settingsActive ? "page" : undefined}
               title="Settings"
               onClick={() => setMenuOpen(false)}
-              className={`flex h-10 w-10 items-center justify-center rounded-lg border text-white transition-colors active:scale-95 ${
-                settingsActive
+              className={`flex h-10 w-10 items-center justify-center rounded-lg border text-white transition-colors active:scale-95 ${settingsActive
                   ? "border-white/30 bg-white/25"
                   : "border-white/10 bg-white/10 text-white/85 hover:bg-white/20"
-              }`}
+                }`}
             >
               <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
             </Link>
@@ -119,9 +119,8 @@ export function MobileHeader() {
             aria-label={`Account menu for ${displayName}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 transition-colors active:scale-95 ${
-              menuOpen ? "bg-white/25 ring-white/30" : "bg-indigo-500/40 ring-white/10"
-            }`}
+            className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 transition-colors active:scale-95 ${menuOpen ? "bg-white/25 ring-white/30" : "bg-indigo-500/40 ring-white/10"
+              }`}
           >
             {initials}
           </button>
@@ -146,6 +145,11 @@ export function MobileHeader() {
                   )}
                   <p className="text-xs text-gray-600">{ROLE_LABEL[role] ?? role}</p>
                 </div>
+              </div>
+
+              <div className="border-b border-gray-100 p-3">
+                <p className="mb-2 text-xs font-medium text-gray-600">Appearance</p>
+                <ThemeSwitcher />
               </div>
 
               <div className="p-1.5">
