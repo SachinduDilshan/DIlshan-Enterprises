@@ -128,6 +128,9 @@ export default function LoginPage() {
 
       {/* Form side */}
       <main className="relative flex flex-1 flex-col overflow-hidden bg-page px-6 py-5 sm:px-10 sm:py-6">
+        <div className="absolute right-4 top-4 z-20 w-36">
+          <ThemeSwitcher iconsOnly />
+        </div>
 
         
 
