@@ -42,7 +42,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (!firebaseUser || !appUser) return null;
 
   return (
-    <div className="relative isolate min-h-screen w-full max-w-full overflow-x-hidden bg-[#F7F8FC]">
+    <div className="relative isolate min-h-screen w-full max-w-full overflow-x-hidden bg-page">
       {/* Subtle company-logo watermark shared by every dashboard page */}
       <div
         aria-hidden="true"
