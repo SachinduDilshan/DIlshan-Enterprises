@@ -49,10 +49,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
         <div className="absolute -left-28 -top-28 opacity-[0.035]">
-          <LogoMark size={360} />
+          <LogoMark variant="auto" size={360} />
         </div>
         <div className="absolute -bottom-36 -right-36 opacity-[0.05]">
-          <LogoMark size={560} />
+          <LogoMark variant="auto" size={560} />
         </div>
       </div>
 
