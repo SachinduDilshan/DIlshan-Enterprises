@@ -162,51 +162,53 @@ select:focus-visible {
 html.dark {
   color-scheme: dark;
 
-  --page: 14 13 34;
-  --surface: 23 23 46;
+  --page: 9 10 28;
+  --surface: 18 19 46;
+  --raised: 29 31 76;
+  --nav: 12 11 51;
 
-  --gray-50: 29 30 58;
-  --gray-100: 38 40 74;
-  --gray-200: 49 52 92;
-  --gray-300: 96 101 154;
-  --gray-400: 124 130 163;
-  --gray-500: 144 150 181;
-  --gray-600: 174 178 204;
-  --gray-700: 207 210 228;
-  --gray-800: 228 230 242;
-  --gray-900: 241 242 249;
+  --gray-50: 25 26 58;
+  --gray-100: 33 35 71;
+  --gray-200: 52 56 108;
+  --gray-300: 90 95 156;
+  --gray-400: 122 128 181;
+  --gray-500: 147 153 198;
+  --gray-600: 177 182 218;
+  --gray-700: 205 209 236;
+  --gray-800: 227 230 248;
+  --gray-900: 243 244 255;
 
-  --red-50: 42 22 32;
-  --red-100: 58 27 39;
-  --red-200: 91 36 51;
+  --red-50: 43 20 36;
+  --red-100: 58 24 41;
+  --red-200: 94 35 56;
   --red-700: 252 165 165;
   --red-800: 254 202 202;
   --red-900: 254 226 226;
 
-  --amber-50: 42 33 17;
+  --amber-50: 41 32 16;
   --amber-100: 58 44 18;
   --amber-200: 92 67 19;
   --amber-700: 252 211 77;
   --amber-800: 253 230 138;
   --amber-900: 254 243 199;
 
-  --emerald-50: 15 42 34;
-  --emerald-100: 18 56 45;
-  --emerald-200: 27 86 66;
+  --emerald-50: 12 40 38;
+  --emerald-100: 16 56 50;
+  --emerald-200: 26 86 70;
   --emerald-700: 110 231 183;
   --emerald-800: 167 243 208;
   --emerald-900: 209 250 229;
 
-  --green-50: 17 42 24;
-  --green-100: 22 56 32;
-  --green-200: 31 90 48;
+  --green-50: 16 41 30;
+  --green-100: 21 56 38;
+  --green-200: 30 90 55;
   --green-700: 134 239 172;
   --green-800: 187 247 208;
   --green-900: 220 252 231;
 
-  --blue-50: 17 31 58;
-  --blue-100: 21 42 77;
-  --blue-200: 30 63 115;
+  --blue-50: 18 33 68;
+  --blue-100: 22 45 92;
+  --blue-200: 32 68 130;
   --blue-700: 147 197 253;
   --blue-800: 191 219 254;
   --blue-900: 219 234 254;
@@ -304,3 +306,23 @@ html.dark .text-green-600 {
 html.dark .text-blue-600 {
   color: #60a5fa;
 }
+
+
+
+/* Popups and menus sit one step above the cards */
+html.dark [role="dialog"],
+html.dark [role="alertdialog"],
+html.dark [role="listbox"],
+html.dark [role="menu"] { background-color: rgb(var(--raised)); }
+
+/* Brighter purple on dark backgrounds */
+html.dark .bg-brand-600 { background-color: #5b54f0; }
+html.dark .hover\:bg-brand-700:hover { background-color: #4f48e6; }
+html.dark .border-brand-600 { border-color: #7c83f7; }
+html.dark .ring-brand-600 { --tw-ring-color: #7c83f7; }
+
+/* Gentler highlight for the active menu item, with an indigo glow */
+html.dark .bg-white\/35 { background-color: rgb(165 180 252 / 0.18); }
+
+/* A fine edge so the sidebar separates from the page */
+html.dark aside.isolate { box-shadow: 1px 0 0 rgb(255 255 255 / 0.08); }
