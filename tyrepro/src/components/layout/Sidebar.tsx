@@ -21,18 +21,18 @@ import { ThemeSwitcher } from "../ui/ThemeSwitcher";
 /* Sidebar look. Change these values to adjust the background. */
 
 const SIDEBAR_IMAGE = "Images/ceat-dilshan-banner.png";
-const SIDEBAR_COLOR = "#100c5f";
-const SIDEBAR_RGB = "16, 12, 95";
+// The sidebar colour comes from --nav in globals.css, so it changes with the theme
+const SIDEBAR_COLOR = "rgb(var(--nav))";
 // 1 hides the picture. 0.88 keeps a soft picture and clear menu text.
 const OVERLAY_STRENGTH = 0.88;
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
 const SIDEBAR_OVERLAY = `linear-gradient(to bottom,
-  rgba(${SIDEBAR_RGB}, ${clamp(OVERLAY_STRENGTH - 0.08)}) 0%,
-  rgba(${SIDEBAR_RGB}, ${clamp(OVERLAY_STRENGTH)}) 12%,
-  rgba(${SIDEBAR_RGB}, ${clamp(OVERLAY_STRENGTH)}) 70%,
-  rgba(${SIDEBAR_RGB}, ${clamp(OVERLAY_STRENGTH - 0.26)}) 100%)`;
+  rgb(var(--nav) / ${clamp(OVERLAY_STRENGTH - 0.08)}) 0%,
+  rgb(var(--nav) / ${clamp(OVERLAY_STRENGTH)}) 12%,
+  rgb(var(--nav) / ${clamp(OVERLAY_STRENGTH)}) 70%,
+  rgb(var(--nav) / ${clamp(OVERLAY_STRENGTH - 0.26)}) 100%)`;
 
 const NAV_SECTIONS = [
   {
