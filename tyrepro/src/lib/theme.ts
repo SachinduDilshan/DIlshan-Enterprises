@@ -1,4 +1,4 @@
 // Navigation colours shared by the sidebar, the phone header and the phone menu.
-// Change them here and every navigation bar follows.
-export const NAV_COLOR = "#100c5f";
-export const NAV_RGB = "16, 12, 95";
+// The real colour is set in globals.css (--nav), so it follows the theme.
+export const NAV_COLOR = "rgb(var(--nav))";
+export const NAV_RGB = "16, 12, 95"; // light-mode value, kept in case older code imports it
