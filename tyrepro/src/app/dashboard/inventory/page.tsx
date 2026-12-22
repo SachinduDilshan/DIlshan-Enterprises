@@ -5,7 +5,7 @@ import {
   addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, setDoc, updateDoc,
 } from "firebase/firestore";
-import { ArrowLeftRight, Minus, Package, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeftRight, Minus, Package, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { stockCol, transfersCol, productsCol } from "@/lib/firestore-collections";
 import { useStock } from "@/hooks/useStock";
@@ -25,6 +25,7 @@ import type { StatItem } from "@/components/ui/StatStrip";
 import { cn } from "@/lib/utils";
 import type { Product, Stock, TyreType } from "@/types";
 import { logActivity } from "@/lib/activityClient";
+import Link from "next/link";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
