@@ -859,7 +859,9 @@ function CeatPdfImportModal({
           list.push({ x: item.transform[4], text: item.str });
           grouped.set(y, list);
         }
-        const pageLines = [...grouped.entries()]
+        // Array.from avoids requiring downlevelIteration for Map iterators
+        // when the project targets older JavaScript versions.
+        const pageLines = Array.from(grouped.entries())
           .sort((a, b) => b[0] - a[0])
           .map(([, parts]) => parts.sort((a, b) => a.x - b.x).map(part => part.text).join(" "));
         lines.push(...pageLines);
