@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query,
-  runTransaction, serverTimestamp, setDoc, updateDoc,
+  runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from "firebase/firestore";
+import { ArrowLeftRight, CheckCircle2, FileUp, Loader2, Minus, Package, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { stockCol, transfersCol, productsCol } from "@/lib/firestore-collections";
 import { useStock } from "@/hooks/useStock";
@@ -24,8 +25,6 @@ import type { StatItem } from "@/components/ui/StatStrip";
 import { cn } from "@/lib/utils";
 import type { Product, Stock, TyreType } from "@/types";
 import { logActivity } from "@/lib/activityClient";
-import Link from "next/link";
-import { ArrowLeftRight, Minus, Package, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -43,7 +42,7 @@ function whLabel(id: string): string {
   return WAREHOUSES.find(w => w.value === id)?.label ?? id;
 }
 
-const BRANDS = ["CEAT", "Other"];
+const BRANDS = ["CEAT", "ORION", "CEAT/ALTURA", "Other"];
 
 const TYRE_TYPES: { value: TyreType; label: string; sizes: string }[] = [
   { value: "bike", label: "Bike", sizes: "e.g. 2.75-17, 3.00-17" },
@@ -652,6 +651,408 @@ function TransferModal({ stock, onClose }: { stock: Stock[]; onClose: () => void
 }
 
 /* ------------------------------------------------------------------ */
+/* CEAT PDF price-list import                                          */
+/* ------------------------------------------------------------------ */
+
+type ImportAction = "add" | "update" | "skip";
+type CeatImportRow = {
+  key: string;
+  size: string;
+  brand: string;
+  type: TyreType;
+  pattern: string;
+  plyRating: number | null;
+  construction: "tube_type" | "tubeless";
+  dealerPrice: number;
+  dealerNettPrice: number;
+  supplierCategory: string;
+  effectiveDate: string;
+  match?: Product;
+  action: ImportAction;
+};
+
+function normalizeProductPart(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Map the supplier's section headings to the vehicle types supported by the
+ * existing catalogue. Keep the original heading separately in
+ * supplierCategory so narrower CEAT segments (TBR, LTR, Industrial, Graders)
+ * are not lost even when they share the catalogue's broad Truck type.
+ */
+function inferCeatType(category: string, size: string, pattern = ""): TyreType {
+  const c = category.toUpperCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
+  const p = pattern.toUpperCase();
+
+  // Exact vehicle sections in the CEAT price list.
+  if (/THREE\s*WHEELER/.test(c)) return "three_wheeler";
+  if (/MOTORCYCLE|SCOOTER/.test(c)) return "bike";
+  if (/AGRICULTURAL/.test(c)) return "tractor";
+  if (/SUV\s+RADIAL|RADIAL\s+SUV/.test(c)) return "suv";
+  if (/PASS(?:ENGER)?\.?\s*VAN|RADIAL\s+VAN/.test(c)) return "van";
+  if (/PASS(?:ENGER)?\.?\s*CAR|RADIAL\s+CAR/.test(c)) return "car";
+  // The supplier groups Jeep applications with light-truck tyres; use the
+  // catalogue's existing SUV / Jeep vehicle type for that combined section.
+  if (/JEEP/.test(c) && /LIGHT TRUCK/.test(c)) return "suv";
+
+  // The combined TRUCK/BUS section contains individual bus products such as
+  // BUS SPECIAL. Classify those as Bus; the remaining rows are Truck.
+  if (/\bBUS\b/.test(c) && !/TRUCK/.test(c)) return "bus";
+  if (/BUS\s+SPECIAL/.test(p)) return "bus";
+
+  // CEAT's LTR, TBR, Light Truck & Jeep, Industrial and Grader sections are
+  // commercial/heavy-duty applications. The current Product/TyreType model
+  // has no separate LTR, TBR, Industrial or Grader enum, so map them to Truck
+  // while preserving their exact PDF heading in supplierCategory.
+  if (/TRUCK|\bTBR\b|\bLTR\b|JEEP|INDUSTRIAL|GRADER/.test(c)) return "truck";
+
+  // Europe Range has no vehicle heading. Use explicit pattern hints first,
+  // then tyre width as a fallback; mark the original section for review.
+  if (/EUROPE\s+RANGE/.test(c)) {
+    if (/SUV|CZAR|CROSS\s*DRIVE/.test(p)) return "suv";
+    if (/VAN/.test(p)) return "van";
+    if (/TRUCK|TBR/.test(p)) return "truck";
+    const width = Number(size.match(/^\s*(\d{3})/)?.[1] ?? 0);
+    return width >= 245 ? "suv" : "car";
+  }
+
+  // Unknown supplier sections should remain visible as a conservative car
+  // classification rather than being silently labelled as a truck.
+  return "car";
+}
+
+function parseCeatPriceListLines(lines: string[]): Omit<CeatImportRow, "key" | "match" | "action">[] {
+  const rows: Omit<CeatImportRow, "key" | "match" | "action">[] = [];
+  let category = "";
+  let construction: "tube_type" | "tubeless" = "tube_type";
+  let effectiveDate = "";
+  const ignoredSections = /FLAPS|\bTUBES\b/i;
+  // Match the actual CEAT PDF section names, including headings that were
+  // previously missed (TRUCK, JEEP/LIGHT TRUCK and passenger radial variants).
+  const categoryPattern = /^(TRUCK\s*\/\s*BUS|TRUCK(?:\s*\(.*\))?|BUS(?:\s*\(.*\))?|JEEP\s*\/\s*LIGHT TRUCK|LIGHT TRUCK(?:\s*&\s*JEEP)?|LIGHT TRUCK & TRUCK RADIAL|LTR|TBR|PASS(?:ENGER)?\.?\s*CAR(?:\s+RADIAL)?|PASS(?:ENGER)?\.?\s*VAN(?:\s+RADIAL)?|SUV RADIAL|RADIAL CAR|RADIAL VAN|THREE WHEELER|MOTORCYCLE|SCOOTER|AGRICULTURAL|INDUSTRIALS?|GRADERS?(?:\s*\/\s*INDUSTRIAL)?|EUROPE RANGE|FLAPS)/i;
+
+  for (const raw of lines) {
+    const line = raw.replace(/\s+/g, " ").trim();
+    if (!line) continue;
+    const dateMatch = line.match(/EFFECTIVE\s+(\d{1,2}(?:ST|ND|RD|TH)?\s+[A-Z]+\s+\d{4})/i);
+    if (dateMatch) {
+      const parsed = new Date(dateMatch[1].replace(/(ST|ND|RD|TH)/i, ""));
+      if (!Number.isNaN(parsed.getTime())) effectiveDate = parsed.toISOString().slice(0, 10);
+    }
+    if (categoryPattern.test(line) && !/[\d,]{3,}/.test(line)) {
+      category = line;
+      // Reset the section default so a previous tubeless heading cannot leak
+      // into the next category. Explicit row markers still take precedence.
+      construction = /TUBELESS/i.test(line) ? "tubeless" : "tube_type";
+      continue;
+    }
+    if (/^MOTORCYCLE\s*\(TUBELESS\)/i.test(line) || /^SCOOTER\s*\(TUBELESS\)/i.test(line)) construction = "tubeless";
+    if (/^MOTORCYCLE\s*\(TUBE TYPE\)/i.test(line) || /^SCOOTER\s*\(TUBE TYPE\)/i.test(line)) construction = "tube_type";
+
+    // Rows end with dealer price and dealer nett price. Extract the two
+    // amounts first, then parse the variable-width size/brand/PR/pattern area.
+    const priceMatch = line.match(/^(.*?)\s+([\d,]{3,})\s+([\d,]{3,})$/);
+    if (!priceMatch) continue;
+    const beforePrices = priceMatch[1].trim();
+    const brandMatch = beforePrices.match(/\b(CEAT(?:\s*\/\s*ALTURA)?|ORION|RPG)\b/i);
+    if (!brandMatch) continue;
+    const brand = brandMatch[1].replace(/\s+/g, "").toUpperCase();
+    const brandIndex = brandMatch.index ?? 0;
+    const size = beforePrices.slice(0, brandIndex).trim();
+    let tail = beforePrices.slice(brandIndex + brandMatch[0].length).trim();
+    if (!size || !/\d/.test(size)) continue;
+    // PR is optional. Some supplier rows have a blank PR cell; INDIA is a
+    // manufacturing-origin marker, not a ply rating.
+    const firstToken = tail.match(/^(\d{1,2})\s*/);
+    let plyRating: number | null = null;
+    if (firstToken) {
+      if (/^\d{1,2}$/.test(firstToken[1])) plyRating = Number(firstToken[1]);
+      tail = tail.slice(firstToken[0].length).trim();
+    }
+    const pattern = tail;
+    if (!pattern) continue;
+
+    // The supplier's tubes and flaps are not tyre products in the current
+    // catalogue model, so keep them out rather than misclassifying them.
+    if (ignoredSections.test(category) || /BUTYL TUBE/i.test(pattern)) continue;
+    const rowType = inferCeatType(category, size, pattern);
+    const rowConstruction = /\bTL\b|\(TL\)/i.test(pattern) ? "tubeless"
+      : /\bTTF?\b|\(TT\)/i.test(pattern) ? "tube_type"
+        : /TUBELESS/i.test(category) ? "tubeless"
+          : /TUBE TYPE/i.test(category) ? "tube_type"
+            : ["car", "suv", "van", "radial"].includes(rowType) ? "tubeless" : construction;
+    const dealerPrice = Number(priceMatch[2].replace(/,/g, ""));
+    const dealerNettPrice = Number(priceMatch[3].replace(/,/g, ""));
+    if (!Number.isFinite(dealerPrice) || dealerPrice <= 0 || !Number.isFinite(dealerNettPrice) || dealerNettPrice <= 0) continue;
+    rows.push({
+      size, brand, type: rowType, pattern, plyRating,
+      construction: rowConstruction, dealerPrice, dealerNettPrice,
+      supplierCategory: category || "Uncategorised", effectiveDate,
+    });
+  }
+  return rows;
+}
+
+function matchImportedProduct(row: Omit<CeatImportRow, "key" | "match" | "action">, products: Product[]): Product | undefined {
+  return products.find(p =>
+    normalizeProductPart(p.brand) === normalizeProductPart(row.brand) &&
+    normalizeProductPart(p.size) === normalizeProductPart(row.size) &&
+    p.type === row.type &&
+    (!(p as Product & { pattern?: string }).pattern || normalizeProductPart((p as Product & { pattern?: string }).pattern) === normalizeProductPart(row.pattern)) &&
+    (!(p as Product & { plyRating?: number }).plyRating || (p as Product & { plyRating?: number }).plyRating === row.plyRating)
+  );
+}
+
+function importedSku(row: CeatImportRow): string {
+  const parts = [row.size, row.brand, row.type, row.construction, row.plyRating ?? "NA", row.pattern]
+    .map(v => String(v).toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, ""));
+  return parts.join("-").slice(0, 90);
+}
+
+function CeatPdfImportModal({
+  products, onClose,
+}: {
+  products: Product[];
+  onClose: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [rows, setRows] = useState<CeatImportRow[]>([]);
+  const [processing, setProcessing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [imported, setImported] = useState<{ created: number; updated: number; skipped: number } | null>(null);
+
+  async function handleFile(nextFile?: File) {
+    setError(""); setNotice(""); setRows([]); setImported(null);
+    if (!nextFile) return;
+    if (nextFile.type !== "application/pdf" && !nextFile.name.toLowerCase().endsWith(".pdf")) {
+      setError("Choose a PDF price list."); return;
+    }
+    if (nextFile.size > 20 * 1024 * 1024) {
+      setError("The PDF is larger than 20 MB. Please use a smaller file."); return;
+    }
+    setFile(nextFile);
+    setProcessing(true);
+    try {
+      // Install pdfjs-dist in the project. Parsing runs in the browser; the PDF
+      // is not sent to a third-party service or stored in Firebase Storage.
+      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+      // Load the matching PDF.js worker as an external ES module. Do not use
+      // new URL(..., import.meta.url) here: Next.js may bundle the .mjs worker
+      // as a classic asset and Terser then fails on import.meta/module syntax.
+      // Pinning the worker to pdfjs.version keeps the API and worker versions aligned.
+      pdfjs.GlobalWorkerOptions.workerSrc =
+        `https://unpkg.com/pdfjs-dist@${pdfjs.version}/legacy/build/pdf.worker.min.mjs`;
+      const data = new Uint8Array(await nextFile.arrayBuffer());
+      const pdf = await pdfjs.getDocument({ data }).promise;
+      const lines: string[] = [];
+      for (let pageNo = 1; pageNo <= pdf.numPages; pageNo += 1) {
+        const page = await pdf.getPage(pageNo);
+        const content = await page.getTextContent();
+        const grouped = new Map<number, { x: number; text: string }[]>();
+        for (const item of content.items as any[]) {
+          if (!item.str?.trim() || !item.transform) continue;
+          const y = Math.round(item.transform[5] / 2) * 2;
+          const list = grouped.get(y) ?? [];
+          list.push({ x: item.transform[4], text: item.str });
+          grouped.set(y, list);
+        }
+        // Array.from avoids requiring downlevelIteration for Map iterators
+        // when the project targets older JavaScript versions.
+        const pageLines = Array.from(grouped.entries())
+          .sort((a, b) => b[0] - a[0])
+          .map(([, parts]) => parts.sort((a, b) => a.x - b.x).map(part => part.text).join(" "));
+        lines.push(...pageLines);
+      }
+      const extracted = parseCeatPriceListLines(lines);
+      if (!extracted.length) {
+        throw new Error("No product rows could be read. This PDF may be scanned or use an unsupported layout. Use a text-based PDF or add OCR support.");
+      }
+      const nextRows: CeatImportRow[] = extracted.map((row, index) => {
+        const match = matchImportedProduct(row, products);
+        return { ...row, key: `${index}-${normalizeProductPart(row.size)}-${normalizeProductPart(row.pattern)}`, match, action: match ? "skip" : "add" };
+      });
+      setRows(nextRows);
+      const possibleSkipped = lines.filter(line => /BUTYL TUBE|FLAPS/i.test(line)).length;
+      setNotice(`${pdf.numPages} pages scanned. ${nextRows.length} tyre rows extracted.${possibleSkipped ? ` ${possibleSkipped} tube/flap rows were excluded because the current catalogue is for tyres.` : ""}`);
+    } catch (err: any) {
+      setError(err?.message ?? "Could not read this PDF.");
+    } finally {
+      setProcessing(false);
+    }
+  }
+
+  function updateRow(key: string, changes: Partial<CeatImportRow>) {
+    setRows(current => current.map(row => row.key === key ? { ...row, ...changes } : row));
+  }
+
+  async function handleImport() {
+    if (saving) return;
+    const selected = rows.filter(row => row.action !== "skip");
+    if (!selected.length) { setError("Choose at least one product to add or update."); return; }
+    const invalid = selected.find(row => !row.size.trim() || !row.brand.trim() || !row.pattern.trim() || !Number.isFinite(row.dealerPrice) || row.dealerPrice <= 0 || !Number.isFinite(row.dealerNettPrice) || row.dealerNettPrice <= 0);
+    if (invalid) { setError(`Check the size, brand, pattern and prices for ${invalid.size || "one product"}.`); return; }
+
+    setSaving(true); setError("");
+    let created = 0; let updated = 0;
+    try {
+      const writes: { row: CeatImportRow; ref: any; isUpdate: boolean }[] = selected.map(row => {
+        const isUpdate = row.action === "update" && !!row.match;
+        return { row, ref: isUpdate ? doc(productsCol, row.match!.id) : doc(productsCol), isUpdate };
+      });
+      // Keep every Firestore batch below the 500-write limit.
+      for (let start = 0; start < writes.length; start += 400) {
+        const chunk = writes.slice(start, start + 400);
+        const batch = writeBatch(db);
+        for (const { row, ref, isUpdate } of chunk) {
+          const constructionLabel = row.construction === "tubeless" ? "Tubeless" : "Tube Type";
+          const name = `${row.size} ${row.brand} ${row.pattern} ${constructionLabel}`.replace(/\s+/g, " ").trim();
+          const productData = {
+            name, sku: isUpdate ? row.match!.sku : importedSku(row), brand: row.brand,
+            type: row.type, size: row.size.trim(), unitPrice: row.dealerPrice,
+            dealerPrice: row.dealerPrice, dealerNettPrice: row.dealerNettPrice,
+            pattern: row.pattern.trim(), plyRating: row.plyRating,
+            construction: row.construction, supplier: "CEAT",
+            supplierCategory: row.supplierCategory, priceListEffectiveDate: row.effectiveDate || null,
+            source: "pdf_import", active: isUpdate ? row.match!.active !== false : true,
+            updatedAt: serverTimestamp(),
+          };
+          if (isUpdate) {
+            batch.update(ref, productData);
+            updated += 1;
+          } else {
+            batch.set(ref, { ...productData, id: ref.id, createdAt: serverTimestamp() });
+            created += 1;
+          }
+        }
+        await batch.commit();
+      }
+      const skipped = rows.length - selected.length;
+      setImported({ created, updated, skipped });
+      if (created > 0) logActivity("product.create", { type: "product", label: `CEAT PDF import: ${file?.name ?? "PDF"}` }, `${created} products added`);
+      if (updated > 0) logActivity("product.update", { type: "product", label: `CEAT PDF import: ${file?.name ?? "PDF"}` }, `${updated} products updated`);
+    } catch (err: any) {
+      setError(err?.message ?? "The products could not be imported. Please retry.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const addCount = rows.filter(r => r.action === "add").length;
+  const updateCount = rows.filter(r => r.action === "update").length;
+  const skipCount = rows.filter(r => r.action === "skip").length;
+
+  return (
+    <Modal
+      title="Import CEAT price list"
+      subtitle="Upload a supplier PDF, review the extracted tyre products, then import them into your catalogue."
+      onClose={onClose}
+      size="xl"
+      footer={imported ? (
+        <Button type="button" className="w-full" onClick={onClose}>Done</Button>
+      ) : (
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button type="button" onClick={handleImport} loading={saving} disabled={!rows.length || addCount + updateCount === 0}>
+            Import {addCount + updateCount} products
+          </Button>
+        </div>
+      )}
+    >
+      <div className="space-y-4">
+        {!imported && (
+          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 px-4 py-7 text-center transition-colors hover:border-brand-400 hover:bg-brand-50/40">
+            <FileUp className="mb-2 h-8 w-8 text-gray-500" aria-hidden="true" />
+            <span className="text-sm font-semibold text-gray-900">{file ? file.name : "Choose a CEAT price list PDF"}</span>
+            <span className="mt-1 text-xs text-gray-500">PDF only · Maximum 20 MB · Text-based PDFs</span>
+            <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={e => handleFile(e.target.files?.[0])} />
+          </label>
+        )}
+
+        {processing && <div className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-3 text-sm text-blue-800"><Loader2 className="h-4 w-4 animate-spin"/> Reading PDF pages and extracting product rows…</div>}
+        {notice && !imported && <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">{notice}</p>}
+        <FormError message={error} />
+
+        {imported && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+            <div className="flex items-center gap-2 font-semibold text-emerald-900"><CheckCircle2 className="h-5 w-5"/> Import completed</div>
+            <p className="mt-2 text-sm text-emerald-800">{imported.created} products added · {imported.updated} updated · {imported.skipped} skipped</p>
+          </div>
+        )}
+
+        {rows.length > 0 && !imported && (
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-lg bg-gray-50 p-3"><p className="text-xl font-semibold tabular-nums">{addCount}</p><p className="text-xs text-gray-600">New</p></div>
+              <div className="rounded-lg bg-amber-50 p-3"><p className="text-xl font-semibold tabular-nums text-amber-800">{updateCount}</p><p className="text-xs text-amber-800">Update</p></div>
+              <div className="rounded-lg bg-gray-50 p-3"><p className="text-xl font-semibold tabular-nums">{skipCount}</p><p className="text-xs text-gray-600">Skipped</p></div>
+            </div>
+            <div className="max-h-[48vh] space-y-2 overflow-y-auto pr-1">
+              {rows.map(row => (
+                <div key={row.key} className="rounded-lg border border-gray-200 p-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-xs text-gray-600">Tyre size
+                          <input value={row.size} onChange={e => updateRow(row.key, { size: e.target.value })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
+                        </label>
+                        <label className="text-xs text-gray-600">Pattern
+                          <input value={row.pattern} onChange={e => updateRow(row.key, { pattern: e.target.value })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
+                        </label>
+                        <label className="text-xs text-gray-600">Brand
+                          <input value={row.brand} onChange={e => updateRow(row.key, { brand: e.target.value })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
+                        </label>
+                        <label className="text-xs text-gray-600">Vehicle type
+                          <select value={row.type} onChange={e => updateRow(row.key, { type: e.target.value as TyreType })} className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900">
+                            {TYRE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                          </select>
+                        </label>
+                        <label className="col-span-2 text-xs text-gray-600">CEAT PDF vehicle section
+                          <input value={row.supplierCategory} readOnly title="Original category heading extracted from the CEAT PDF" className="mt-1 h-9 w-full rounded-md border border-gray-200 bg-gray-50 px-2 text-sm text-gray-700" />
+                        </label>
+                        <label className="text-xs text-gray-600">Dealer price (Rs)
+                          <input type="number" min="1" value={row.dealerPrice} onChange={e => updateRow(row.key, { dealerPrice: Number(e.target.value) })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
+                        </label>
+                        <label className="text-xs text-gray-600">Dealer nett (Rs)
+                          <input type="number" min="1" value={row.dealerNettPrice} onChange={e => updateRow(row.key, { dealerNettPrice: Number(e.target.value) })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
+                        </label>
+                        <label className="text-xs text-gray-600">PR
+                          <input type="number" min="1" value={row.plyRating ?? ""} onChange={e => updateRow(row.key, { plyRating: e.target.value ? Number(e.target.value) : null })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
+                        </label>
+                        <label className="text-xs text-gray-600">Construction
+                          <select value={row.construction} onChange={e => updateRow(row.key, { construction: e.target.value as "tube_type" | "tubeless" })} className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900">
+                            <option value="tube_type">Tube type</option><option value="tubeless">Tubeless</option>
+                          </select>
+                        </label>
+                      </div>
+                      {row.match && <p className="text-xs font-medium text-amber-700">Possible existing match: {row.match.name}</p>}
+                    </div>
+                    <select
+                      aria-label={`Import action for ${row.size} ${row.pattern}`}
+                      value={row.action}
+                      onChange={e => updateRow(row.key, { action: e.target.value as ImportAction })}
+                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm sm:w-36"
+                    >
+                      <option value="add">Add new</option>
+                      {row.match && <option value="update">Update match</option>}
+                      <option value="skip">Skip</option>
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-gray-500">Dealer Price with VAT is saved as the catalogue unit price. Dealer Nett Price, PR, pattern, construction and supplier category are also retained. Existing matches are skipped by default; choose Update match only after checking the product.</p>
+          </>
+        )}
+        <p className="text-xs text-gray-500">PDF text is extracted locally in this browser. Scanned/image-only PDFs need OCR and are not supported by this importer.</p>
+      </div>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Add or edit a product                                               */
 /* ------------------------------------------------------------------ */
 
@@ -661,7 +1062,10 @@ function ProductModal({ existing, onClose }: { existing?: Product; onClose: () =
   const [customBrand, setCustomBrand] = useState("");
   const [size, setSize] = useState(existing?.size ?? "");
   const [type, setType] = useState<TyreType>(existing?.type ?? "bike");
-  const [tubeType, setTubeType] = useState<"tube_type" | "tubeless">("tube_type");
+  const [tubeType, setTubeType] = useState<"tube_type" | "tubeless">((existing as any)?.construction === "tubeless" ? "tubeless" : "tube_type");
+  const [pattern, setPattern] = useState(String((existing as any)?.pattern ?? ""));
+  const [plyRatingText, setPlyRatingText] = useState((existing as any)?.plyRating ? String((existing as any).plyRating) : "");
+  const [nettPriceText, setNettPriceText] = useState((existing as any)?.dealerNettPrice ? String((existing as any).dealerNettPrice) : "");
   const [priceText, setPriceText] = useState(existing?.unitPrice ? String(existing.unitPrice) : "");
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<{ size?: string; brand?: string; price?: string; form?: string }>({});
@@ -671,7 +1075,7 @@ function ProductModal({ existing, onClose }: { existing?: Product; onClose: () =
   function buildName() {
     const b = brand === "Other" ? customBrand : brand;
     const tube = tubeType === "tubeless" ? "Tubeless" : "Tube Type";
-    return `${size} ${b} ${tube}`.trim();
+    return `${size} ${b} ${pattern} ${tube}`.replace(/\s+/g, " ").trim();
   }
 
   function buildSku() {
@@ -703,16 +1107,24 @@ function ProductModal({ existing, onClose }: { existing?: Product; onClose: () =
     const sku = existing?.sku ?? buildSku();
     try {
       if (existing) {
+        const nettPrice = nettPriceText.trim() ? Number(nettPriceText) : null;
+        const plyRating = plyRatingText.trim() ? Number(plyRatingText) : null;
         await updateDoc(doc(productsCol, existing.id), {
           name: finalName, brand: finalBrand, size: size.trim(), type, unitPrice,
-          updatedAt: serverTimestamp(),
-        });
+          dealerPrice: unitPrice, dealerNettPrice: Number.isFinite(nettPrice) ? nettPrice : null,
+          pattern: pattern.trim(), plyRating: Number.isFinite(plyRating) ? plyRating : null,
+          construction: tubeType, updatedAt: serverTimestamp(),
+        } as any);
       } else {
         const productRef = doc(productsCol);
+        const nettPrice = nettPriceText.trim() ? Number(nettPriceText) : null;
+        const plyRating = plyRatingText.trim() ? Number(plyRatingText) : null;
         await setDoc(productRef, {
           id: productRef.id, sku, name: finalName, brand: finalBrand, type, size: size.trim(),
-          unitPrice, active: true, createdAt: serverTimestamp(),
-        });
+          unitPrice, dealerPrice: unitPrice, dealerNettPrice: Number.isFinite(nettPrice) ? nettPrice : null,
+          pattern: pattern.trim(), plyRating: Number.isFinite(plyRating) ? plyRating : null,
+          construction: tubeType, active: true, createdAt: serverTimestamp(),
+        } as any);
       }
       logActivity(existing ? "product.update" : "product.create", {
         type: "product",
@@ -824,6 +1236,33 @@ function ProductModal({ existing, onClose }: { existing?: Product; onClose: () =
             error={errors.price}
           />
         </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            label="Pattern"
+            value={pattern}
+            onChange={e => setPattern(e.target.value)}
+            placeholder="e.g. BULAND, ZOOM X3"
+          />
+          <Input
+            label="Ply rating (PR)"
+            type="number"
+            min={1}
+            value={plyRatingText}
+            onChange={e => setPlyRatingText(e.target.value)}
+            placeholder="e.g. 6"
+          />
+        </div>
+
+        <Input
+          label="Dealer nett price (Rs)"
+          type="number"
+          min={0}
+          value={nettPriceText}
+          onChange={e => setNettPriceText(e.target.value)}
+          placeholder="Optional"
+          hint="Imported CEAT price lists include this as a separate price."
+        />
 
         <Input
           label="Display name"
@@ -963,9 +1402,14 @@ export default function InventoryPage() {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showAddStock, setShowAddStock] = useState(false);
   const [showAddProduct, setShowAddProduct] = useState(false);
+  const [showCeatImport, setShowCeatImport] = useState(false);
   const [editProduct, setEditProduct] = useState<Product | undefined>();
   const [deleteProduct, setDeleteProduct] = useState<Product | undefined>();
   const [deleteStock, setDeleteStock] = useState<Stock | undefined>();
+  const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(() => new Set());
+  const [bulkDeleteRequest, setBulkDeleteRequest] = useState<{ ids: string[]; mode: "selected" | "all" } | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkDeleteError, setBulkDeleteError] = useState("");
 
   // Every warehouse's stock is loaded once. The warehouse filter is applied below,
   // so the popups always see the full picture.
@@ -1007,6 +1451,56 @@ export default function InventoryPage() {
     logActivity("stock.delete", { type: "stock", id: s.id, label: `${s.productName} · ${s.warehouseName}` });
     await deleteDoc(doc(stockCol, s.id));
     setDeleteStock(undefined);
+  }
+
+  function toggleProductSelection(productId: string) {
+    setSelectedProductIds(current => {
+      const next = new Set(current);
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
+      return next;
+    });
+  }
+
+  function toggleVisibleProductSelection() {
+    setSelectedProductIds(current => {
+      const next = new Set(current);
+      const allVisibleSelected = productsShown.length > 0 && productsShown.every(p => next.has(p.id));
+      productsShown.forEach(p => allVisibleSelected ? next.delete(p.id) : next.add(p.id));
+      return next;
+    });
+  }
+
+  async function handleBulkDeleteProducts() {
+    if (!bulkDeleteRequest || bulkDeleting) return;
+    setBulkDeleting(true);
+    setBulkDeleteError("");
+    try {
+      // Keep each batch below Firestore's 500-write limit.
+      for (let start = 0; start < bulkDeleteRequest.ids.length; start += 400) {
+        const batch = writeBatch(db);
+        bulkDeleteRequest.ids.slice(start, start + 400).forEach(id => {
+          batch.delete(doc(productsCol, id));
+        });
+        await batch.commit();
+      }
+      const deletedProducts = products.filter(p => bulkDeleteRequest.ids.includes(p.id));
+      deletedProducts.forEach(p => {
+        logActivity("product.delete", { type: "product", id: p.id, label: p.name });
+      });
+      setSelectedProductIds(current => {
+        const next = new Set(current);
+        bulkDeleteRequest.ids.forEach(id => next.delete(id));
+        return next;
+      });
+      setBulkDeleteRequest(null);
+    } catch (err) {
+      console.error("Bulk product deletion failed", err);
+      setBulkDeleteError("Some products could not be deleted. Check your connection and permissions, then try again.");
+      // Keep the confirmation open so the administrator can retry.
+    } finally {
+      setBulkDeleting(false);
+    }
   }
 
   async function toggleProductActive(p: Product) {
@@ -1187,10 +1681,16 @@ export default function InventoryPage() {
                 </button>
               </>
             ) : (
-              <button type="button" onClick={() => setShowAddProduct(true)} className={btnPrimary}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Add product
-              </button>
+              <>
+                <button type="button" onClick={() => setShowCeatImport(true)} className={btnOutline}>
+                  <FileUp className="h-4 w-4" aria-hidden="true" />
+                  Import PDF
+                </button>
+                <button type="button" onClick={() => setShowAddProduct(true)} className={btnPrimary}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add product
+                </button>
+              </>
             )}
           </div>
         )}
@@ -1351,6 +1851,43 @@ export default function InventoryPage() {
             </Panel>
           )}
 
+          {!prodLoading && isAdmin && products.length > 0 && (
+            <div className="mb-3 flex flex-col gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <label className="inline-flex min-h-9 items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={productsShown.length > 0 && productsShown.every(p => selectedProductIds.has(p.id))}
+                  onChange={toggleVisibleProductSelection}
+                  aria-label="Select all visible products"
+                  disabled={productsShown.length === 0}
+                  className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+                />
+                Select all visible ({productsShown.length})
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-gray-600">{selectedProductIds.size} selected</span>
+                <button
+                  type="button"
+                  disabled={selectedProductIds.size === 0 || bulkDeleting}
+                  onClick={() => { setBulkDeleteError(""); setBulkDeleteRequest({ ids: Array.from(selectedProductIds), mode: "selected" }); }}
+                  className={cn(btnSmall, "border-red-200 text-red-700 hover:bg-red-50")}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  Delete selected
+                </button>
+                <button
+                  type="button"
+                  disabled={products.length === 0 || bulkDeleting}
+                  onClick={() => { setBulkDeleteError(""); setBulkDeleteRequest({ ids: products.map(p => p.id), mode: "all" }); }}
+                  className={cn(btnSmall, "border-red-300 bg-red-50 text-red-800 hover:bg-red-100")}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  Delete all ({products.length})
+                </button>
+              </div>
+            </div>
+          )}
+
           {!prodLoading && productsShown.length === 0 && (
             <Panel>
               <div className="flex flex-col items-center py-10 text-center">
@@ -1389,6 +1926,15 @@ export default function InventoryPage() {
                 {productsShown.map(p => (
                   <li key={p.id} className="px-4 py-3">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                      {isAdmin && (
+                        <input
+                          type="checkbox"
+                          checked={selectedProductIds.has(p.id)}
+                          onChange={() => toggleProductSelection(p.id)}
+                          aria-label={`Select ${p.name}`}
+                          className="h-4 w-4 shrink-0 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <p
@@ -1469,5 +2015,41 @@ export default function InventoryPage() {
 
       {showAddProduct && <ProductModal onClose={() => setShowAddProduct(false)} />}
 
+      {showCeatImport && <CeatPdfImportModal products={products} onClose={() => setShowCeatImport(false)} />}
+
       {editProduct && <ProductModal existing={editProduct} onClose={() => setEditProduct(undefined)} />}
-/>}
+
+      {bulkDeleteRequest && (
+        <>
+        {bulkDeleteError && <div role="alert" className="fixed bottom-4 left-4 right-4 z-[100] mx-auto max-w-md rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-lg">{bulkDeleteError}</div>}
+        <DeleteConfirmDialog
+          title={bulkDeleteRequest.mode === "all" ? "Delete all products?" : "Delete selected products?"}
+          description={bulkDeleteRequest.mode === "all"
+            ? `This will permanently delete all ${bulkDeleteRequest.ids.length} products in the catalogue, including products hidden by the current filters. Existing stock records are not deleted. This action cannot be undone.`
+            : `This will permanently delete ${bulkDeleteRequest.ids.length} selected products. This action cannot be undone.`}
+          onConfirm={handleBulkDeleteProducts}
+          onCancel={() => { if (!bulkDeleting) { setBulkDeleteRequest(null); setBulkDeleteError(""); } }}
+        />
+        </>
+      )}
+
+      {deleteProduct && (
+        <DeleteConfirmDialog
+          title="Delete product"
+          description={`${deleteProduct.name} (${deleteProduct.sku})`}
+          onConfirm={() => handleDeleteProduct(deleteProduct)}
+          onCancel={() => setDeleteProduct(undefined)}
+        />
+      )}
+
+      {deleteStock && (
+        <DeleteConfirmDialog
+          title="Delete stock record"
+          description={`${deleteStock.productName} · ${deleteStock.warehouseName}\nCurrent qty: ${deleteStock.qty} units`}
+          onConfirm={() => handleDeleteStock(deleteStock)}
+          onCancel={() => setDeleteStock(undefined)}
+        />
+      )}
+    </div>
+  );
+}
