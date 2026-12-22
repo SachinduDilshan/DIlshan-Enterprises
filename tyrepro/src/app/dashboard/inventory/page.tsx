@@ -1399,6 +1399,10 @@ export default function InventoryPage() {
   const [editProduct, setEditProduct] = useState<Product | undefined>();
   const [deleteProduct, setDeleteProduct] = useState<Product | undefined>();
   const [deleteStock, setDeleteStock] = useState<Stock | undefined>();
+  const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(() => new Set());
+  const [bulkDeleteRequest, setBulkDeleteRequest] = useState<{ ids: string[]; mode: "selected" | "all" } | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkDeleteError, setBulkDeleteError] = useState("");
 
   // Every warehouse's stock is loaded once. The warehouse filter is applied below,
   // so the popups always see the full picture.
@@ -1440,6 +1444,56 @@ export default function InventoryPage() {
     logActivity("stock.delete", { type: "stock", id: s.id, label: `${s.productName} · ${s.warehouseName}` });
     await deleteDoc(doc(stockCol, s.id));
     setDeleteStock(undefined);
+  }
+
+  function toggleProductSelection(productId: string) {
+    setSelectedProductIds(current => {
+      const next = new Set(current);
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
+      return next;
+    });
+  }
+
+  function toggleVisibleProductSelection() {
+    setSelectedProductIds(current => {
+      const next = new Set(current);
+      const allVisibleSelected = productsShown.length > 0 && productsShown.every(p => next.has(p.id));
+      productsShown.forEach(p => allVisibleSelected ? next.delete(p.id) : next.add(p.id));
+      return next;
+    });
+  }
+
+  async function handleBulkDeleteProducts() {
+    if (!bulkDeleteRequest || bulkDeleting) return;
+    setBulkDeleting(true);
+    setBulkDeleteError("");
+    try {
+      // Keep each batch below Firestore's 500-write limit.
+      for (let start = 0; start < bulkDeleteRequest.ids.length; start += 400) {
+        const batch = writeBatch(db);
+        bulkDeleteRequest.ids.slice(start, start + 400).forEach(id => {
+          batch.delete(doc(productsCol, id));
+        });
+        await batch.commit();
+      }
+      const deletedProducts = products.filter(p => bulkDeleteRequest.ids.includes(p.id));
+      deletedProducts.forEach(p => {
+        logActivity("product.delete", { type: "product", id: p.id, label: p.name });
+      });
+      setSelectedProductIds(current => {
+        const next = new Set(current);
+        bulkDeleteRequest.ids.forEach(id => next.delete(id));
+        return next;
+      });
+      setBulkDeleteRequest(null);
+    } catch (err) {
+      console.error("Bulk product deletion failed", err);
+      setBulkDeleteError("Some products could not be deleted. Check your connection and permissions, then try again.");
+      // Keep the confirmation open so the administrator can retry.
+    } finally {
+      setBulkDeleting(false);
+    }
   }
 
   async function toggleProductActive(p: Product) {
@@ -1790,6 +1844,43 @@ export default function InventoryPage() {
             </Panel>
           )}
 
+          {!prodLoading && isAdmin && products.length > 0 && (
+            <div className="mb-3 flex flex-col gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <label className="inline-flex min-h-9 items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={productsShown.length > 0 && productsShown.every(p => selectedProductIds.has(p.id))}
+                  onChange={toggleVisibleProductSelection}
+                  aria-label="Select all visible products"
+                  disabled={productsShown.length === 0}
+                  className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+                />
+                Select all visible ({productsShown.length})
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-gray-600">{selectedProductIds.size} selected</span>
+                <button
+                  type="button"
+                  disabled={selectedProductIds.size === 0 || bulkDeleting}
+                  onClick={() => { setBulkDeleteError(""); setBulkDeleteRequest({ ids: Array.from(selectedProductIds), mode: "selected" }); }}
+                  className={cn(btnSmall, "border-red-200 text-red-700 hover:bg-red-50")}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  Delete selected
+                </button>
+                <button
+                  type="button"
+                  disabled={products.length === 0 || bulkDeleting}
+                  onClick={() => { setBulkDeleteError(""); setBulkDeleteRequest({ ids: products.map(p => p.id), mode: "all" }); }}
+                  className={cn(btnSmall, "border-red-300 bg-red-50 text-red-800 hover:bg-red-100")}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  Delete all ({products.length})
+                </button>
+              </div>
+            </div>
+          )}
+
           {!prodLoading && productsShown.length === 0 && (
             <Panel>
               <div className="flex flex-col items-center py-10 text-center">
@@ -1828,6 +1919,15 @@ export default function InventoryPage() {
                 {productsShown.map(p => (
                   <li key={p.id} className="px-4 py-3">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                      {isAdmin && (
+                        <input
+                          type="checkbox"
+                          checked={selectedProductIds.has(p.id)}
+                          onChange={() => toggleProductSelection(p.id)}
+                          aria-label={`Select ${p.name}`}
+                          className="h-4 w-4 shrink-0 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <p
@@ -1911,6 +2011,20 @@ export default function InventoryPage() {
       {showCeatImport && <CeatPdfImportModal products={products} onClose={() => setShowCeatImport(false)} />}
 
       {editProduct && <ProductModal existing={editProduct} onClose={() => setEditProduct(undefined)} />}
+
+      {bulkDeleteRequest && (
+        <>
+        {bulkDeleteError && <div role="alert" className="fixed bottom-4 left-4 right-4 z-[100] mx-auto max-w-md rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-lg">{bulkDeleteError}</div>}
+        <DeleteConfirmDialog
+          title={bulkDeleteRequest.mode === "all" ? "Delete all products?" : "Delete selected products?"}
+          description={bulkDeleteRequest.mode === "all"
+            ? `This will permanently delete all ${bulkDeleteRequest.ids.length} products in the catalogue, including products hidden by the current filters. Existing stock records are not deleted. This action cannot be undone.`
+            : `This will permanently delete ${bulkDeleteRequest.ids.length} selected products. This action cannot be undone.`}
+          onConfirm={handleBulkDeleteProducts}
+          onCancel={() => { if (!bulkDeleting) { setBulkDeleteRequest(null); setBulkDeleteError(""); } }}
+        />
+        </>
+      )}
 
       {deleteProduct && (
         <DeleteConfirmDialog
