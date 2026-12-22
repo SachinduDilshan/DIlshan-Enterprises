@@ -839,7 +839,12 @@ function CeatPdfImportModal({
       // Install pdfjs-dist in the project. Parsing runs in the browser; the PDF
       // is not sent to a third-party service or stored in Firebase Storage.
       const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
+      // Load the matching PDF.js worker as an external ES module. Do not use
+      // new URL(..., import.meta.url) here: Next.js may bundle the .mjs worker
+      // as a classic asset and Terser then fails on import.meta/module syntax.
+      // Pinning the worker to pdfjs.version keeps the API and worker versions aligned.
+      pdfjs.GlobalWorkerOptions.workerSrc =
+        `https://unpkg.com/pdfjs-dist@${pdfjs.version}/legacy/build/pdf.worker.min.mjs`;
       const data = new Uint8Array(await nextFile.arrayBuffer());
       const pdf = await pdfjs.getDocument({ data }).promise;
       const lines: string[] = [];
