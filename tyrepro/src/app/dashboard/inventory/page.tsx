@@ -1999,7 +1999,7 @@ export default function InventoryPage() {
         </>
       )}
 
-      {/* Popups */}
+      {/* Popups UIs */}
       {showTransfer && <TransferModal stock={allStock} onClose={() => setShowTransfer(false)} />}
 
       {showAddStock && (
