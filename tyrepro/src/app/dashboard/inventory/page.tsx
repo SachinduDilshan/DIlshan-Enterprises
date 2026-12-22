@@ -5,7 +5,6 @@ import {
   addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, setDoc, updateDoc,
 } from "firebase/firestore";
-import { ArrowLeftRight, Minus, Package, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { stockCol, transfersCol, productsCol } from "@/lib/firestore-collections";
 import { useStock } from "@/hooks/useStock";
@@ -26,6 +25,7 @@ import { cn } from "@/lib/utils";
 import type { Product, Stock, TyreType } from "@/types";
 import { logActivity } from "@/lib/activityClient";
 import Link from "next/link";
+import { ArrowLeftRight, Minus, Package, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -1470,24 +1470,4 @@ export default function InventoryPage() {
       {showAddProduct && <ProductModal onClose={() => setShowAddProduct(false)} />}
 
       {editProduct && <ProductModal existing={editProduct} onClose={() => setEditProduct(undefined)} />}
-
-      {deleteProduct && (
-        <DeleteConfirmDialog
-          title="Delete product"
-          description={`${deleteProduct.name} (${deleteProduct.sku})`}
-          onConfirm={() => handleDeleteProduct(deleteProduct)}
-          onCancel={() => setDeleteProduct(undefined)}
-        />
-      )}
-
-      {deleteStock && (
-        <DeleteConfirmDialog
-          title="Delete stock record"
-          description={`${deleteStock.productName} · ${deleteStock.warehouseName}\nCurrent qty: ${deleteStock.qty} units`}
-          onConfirm={() => handleDeleteStock(deleteStock)}
-          onCancel={() => setDeleteStock(undefined)}
-        />
-      )}
-    </div>
-  );
-}
+/>}
