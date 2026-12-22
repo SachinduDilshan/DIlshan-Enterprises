@@ -675,19 +675,51 @@ function normalizeProductPart(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-function inferCeatType(category: string, size: string): TyreType {
-  const c = category.toUpperCase();
-  if (c.includes("THREE WHEELER")) return "three_wheeler";
-  if (c.includes("MOTORCYCLE") || c.includes("SCOOTER")) return "bike";
-  if (c.includes("AGRICULTURAL")) return "tractor";
-  if (c.includes("SUV")) return "suv";
-  if (c.includes("VAN")) return "van";
-  if (c.includes("CAR")) return "car";
-  if (c.includes("TRUCK") || c.includes("BUS") || c.includes("TBR") || c.includes("LTR") || c.includes("INDUSTRIAL") || c.includes("GRADER")) return "truck";
-  // Europe-range rows do not carry a vehicle heading. Use the nominal section
-  // width as a conservative classification; users can correct it in preview.
-  const width = Number(size.match(/^\s*(\d{3})/)?.[1] ?? 0);
-  return width >= 245 ? "suv" : "car";
+/**
+ * Map the supplier's section headings to the vehicle types supported by the
+ * existing catalogue. Keep the original heading separately in
+ * supplierCategory so narrower CEAT segments (TBR, LTR, Industrial, Graders)
+ * are not lost even when they share the catalogue's broad Truck type.
+ */
+function inferCeatType(category: string, size: string, pattern = ""): TyreType {
+  const c = category.toUpperCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
+  const p = pattern.toUpperCase();
+
+  // Exact vehicle sections in the CEAT price list.
+  if (/THREE\s*WHEELER/.test(c)) return "three_wheeler";
+  if (/MOTORCYCLE|SCOOTER/.test(c)) return "bike";
+  if (/AGRICULTURAL/.test(c)) return "tractor";
+  if (/SUV\s+RADIAL|RADIAL\s+SUV/.test(c)) return "suv";
+  if (/PASS(?:ENGER)?\.?\s*VAN|RADIAL\s+VAN/.test(c)) return "van";
+  if (/PASS(?:ENGER)?\.?\s*CAR|RADIAL\s+CAR/.test(c)) return "car";
+  // The supplier groups Jeep applications with light-truck tyres; use the
+  // catalogue's existing SUV / Jeep vehicle type for that combined section.
+  if (/JEEP/.test(c) && /LIGHT TRUCK/.test(c)) return "suv";
+
+  // The combined TRUCK/BUS section contains individual bus products such as
+  // BUS SPECIAL. Classify those as Bus; the remaining rows are Truck.
+  if (/\bBUS\b/.test(c) && !/TRUCK/.test(c)) return "bus";
+  if (/BUS\s+SPECIAL/.test(p)) return "bus";
+
+  // CEAT's LTR, TBR, Light Truck & Jeep, Industrial and Grader sections are
+  // commercial/heavy-duty applications. The current Product/TyreType model
+  // has no separate LTR, TBR, Industrial or Grader enum, so map them to Truck
+  // while preserving their exact PDF heading in supplierCategory.
+  if (/TRUCK|\bTBR\b|\bLTR\b|JEEP|INDUSTRIAL|GRADER/.test(c)) return "truck";
+
+  // Europe Range has no vehicle heading. Use explicit pattern hints first,
+  // then tyre width as a fallback; mark the original section for review.
+  if (/EUROPE\s+RANGE/.test(c)) {
+    if (/SUV|CZAR|CROSS\s*DRIVE/.test(p)) return "suv";
+    if (/VAN/.test(p)) return "van";
+    if (/TRUCK|TBR/.test(p)) return "truck";
+    const width = Number(size.match(/^\s*(\d{3})/)?.[1] ?? 0);
+    return width >= 245 ? "suv" : "car";
+  }
+
+  // Unknown supplier sections should remain visible as a conservative car
+  // classification rather than being silently labelled as a truck.
+  return "car";
 }
 
 function parseCeatPriceListLines(lines: string[]): Omit<CeatImportRow, "key" | "match" | "action">[] {
@@ -696,7 +728,9 @@ function parseCeatPriceListLines(lines: string[]): Omit<CeatImportRow, "key" | "
   let construction: "tube_type" | "tubeless" = "tube_type";
   let effectiveDate = "";
   const ignoredSections = /FLAPS|\bTUBES\b/i;
-  const categoryPattern = /^(TRUCK\s*\/\s*BUS|LTR|LIGHT TRUCK|TBR|PASS\.?\s*CAR|PASS\.?\s*VAN|SUV RADIAL|RADIAL CAR|RADIAL VAN|THREE WHEELER|MOTORCYCLE|SCOOTER|AGRICULTURAL|INDUSTRIALS?|GRADERS?|LIGHT TRUCK & TRUCK RADIAL|EUROPE RANGE|FLAPS)/i;
+  // Match the actual CEAT PDF section names, including headings that were
+  // previously missed (TRUCK, JEEP/LIGHT TRUCK and passenger radial variants).
+  const categoryPattern = /^(TRUCK\s*\/\s*BUS|TRUCK(?:\s*\(.*\))?|BUS(?:\s*\(.*\))?|JEEP\s*\/\s*LIGHT TRUCK|LIGHT TRUCK(?:\s*&\s*JEEP)?|LIGHT TRUCK & TRUCK RADIAL|LTR|TBR|PASS(?:ENGER)?\.?\s*CAR(?:\s+RADIAL)?|PASS(?:ENGER)?\.?\s*VAN(?:\s+RADIAL)?|SUV RADIAL|RADIAL CAR|RADIAL VAN|THREE WHEELER|MOTORCYCLE|SCOOTER|AGRICULTURAL|INDUSTRIALS?|GRADERS?(?:\s*\/\s*INDUSTRIAL)?|EUROPE RANGE|FLAPS)/i;
 
   for (const raw of lines) {
     const line = raw.replace(/\s+/g, " ").trim();
@@ -742,8 +776,7 @@ function parseCeatPriceListLines(lines: string[]): Omit<CeatImportRow, "key" | "
     // The supplier's tubes and flaps are not tyre products in the current
     // catalogue model, so keep them out rather than misclassifying them.
     if (ignoredSections.test(category) || /BUTYL TUBE/i.test(pattern)) continue;
-    const rowType = category.toUpperCase().includes("EUROPE RANGE") && /SUV|CZAR|CROSS DRIVE/i.test(pattern)
-      ? "suv" : inferCeatType(category, size);
+    const rowType = inferCeatType(category, size, pattern);
     const rowConstruction = /\bTL\b|\(TL\)/i.test(pattern) ? "tubeless"
       : /\bTTF?\b|\(TT\)/i.test(pattern) ? "tube_type"
         : /TUBELESS/i.test(category) ? "tubeless"
@@ -968,6 +1001,9 @@ function CeatPdfImportModal({
                           <select value={row.type} onChange={e => updateRow(row.key, { type: e.target.value as TyreType })} className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900">
                             {TYRE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                           </select>
+                        </label>
+                        <label className="col-span-2 text-xs text-gray-600">CEAT PDF vehicle section
+                          <input value={row.supplierCategory} readOnly title="Original category heading extracted from the CEAT PDF" className="mt-1 h-9 w-full rounded-md border border-gray-200 bg-gray-50 px-2 text-sm text-gray-700" />
                         </label>
                         <label className="text-xs text-gray-600">Dealer price (Rs)
                           <input type="number" min="1" value={row.dealerPrice} onChange={e => updateRow(row.key, { dealerPrice: Number(e.target.value) })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
