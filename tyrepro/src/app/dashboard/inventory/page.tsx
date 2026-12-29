@@ -127,13 +127,25 @@ function StockBar({ qty, reorderLevel }: { qty: number; reorderLevel: number }) 
   const pct = reorderLevel > 0 ? Math.min((qty / (reorderLevel * 3)) * 100, 100) : 50;
   const color =
     qty <= 0 ? "bg-gray-300"
-      : qty <= reorderLevel ? "bg-red-500"
-        : qty <= reorderLevel * 2 ? "bg-amber-500"
-          : "bg-emerald-600";
+      : qty <= reorderLevel ? "bg-orange-600"
+        : "bg-emerald-600";
   return (
     <div aria-hidden="true" className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
       <div className={cn("h-full rounded-full", color)} style={{ width: `${Math.max(pct, 4)}%` }} />
     </div>
+  );
+}
+
+function StockTag({ kind }: { kind: "low" | "out" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase leading-4 tracking-wide text-white",
+        kind === "low" ? "bg-orange-700" : "bg-red-600"
+      )}
+    >
+      {kind === "low" ? "Running low" : "Out of stock"}
+    </span>
   );
 }
 
@@ -1490,7 +1502,7 @@ function StockRow({
       <p
         className={cn(
           "text-xl font-semibold tabular-nums",
-          status === "out" ? "text-red-700" : status === "low" ? "text-amber-800" : "text-gray-900"
+          status === "out" ? "text-red-700" : status === "low" ? "text-orange-700 dark:text-orange-400" : "text-gray-900"
         )}
       >
         {qty}
@@ -1507,8 +1519,7 @@ function StockRow({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p className="text-sm font-medium text-gray-900">{item.productName}</p>
-                {status === "out" && <Badge variant="danger">Out of stock</Badge>}
-                {status === "low" && <Badge variant="warning">Running low</Badge>}
+                {status !== "ok" && <StockTag kind={status} />}
               </div>
               <p className="mt-0.5 text-xs text-gray-600">
                 {item.productSku}
@@ -1788,7 +1799,7 @@ export default function InventoryPage() {
       label: "Running low",
       value: String(stockStats.low),
       hint: stockStats.low > 0
-        ? <span className="text-amber-700">At or below reorder level</span>
+        ? <span className="text-orange-700 dark:text-orange-400">At or below reorder level</span>
         : "None",
     },
     {
