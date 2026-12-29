@@ -487,12 +487,13 @@ export default function NewInvoicePage() {
                       </button>
                     </div>
 
-                    <Dropdown
+                    <SearchSelect
                       label="Tyre *"
                       value={li.productId}
                       onChange={id => updateLine(idx, "productId", id)}
                       options={productOptions}
-                      placeholder="Choose a tyre..."
+                      placeholder="Search size, pattern or code..."
+                      emptyText="No tyres match. Try the size, for example 165/70 R13."
                     />
 
                     <div className="mt-3 grid grid-cols-2 gap-3">
