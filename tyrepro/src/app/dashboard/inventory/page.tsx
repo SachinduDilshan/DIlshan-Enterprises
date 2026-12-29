@@ -246,7 +246,8 @@ function AdjustStockModal({
 
       logActivity(adding ? "stock.adjust_add" : "stock.adjust_remove", {
         type: "stock",
-        id: item.id, label: `${item.productName} · ${item.warehouseName}` }, `${qty} units${reason.trim() ? ` · ${reason.trim()}` : ""}`);
+        id: item.id, label: `${item.productName} · ${item.warehouseName}`
+      }, `${qty} units${reason.trim() ? ` · ${reason.trim()}` : ""}`);
       onStockChanged();
       onClose();
     } catch (err: any) {
@@ -655,8 +656,10 @@ function TransferModal({ stock, onClose }: { stock: Stock[]; onClose: () => void
 /* ------------------------------------------------------------------ */
 
 type ImportAction = "add" | "update" | "skip";
-type CeatImportRow = {
-  key: string;
+type MatchKind = "exact" | "possible";
+type RowFilter = "all" | "new" | "changed" | "same" | "possible";
+
+type CeatBaseRow = {
   size: string;
   brand: string;
   type: TyreType;
@@ -667,9 +670,18 @@ type CeatImportRow = {
   dealerNettPrice: number;
   supplierCategory: string;
   effectiveDate: string;
+};
+
+type CeatImportRow = CeatBaseRow & {
+  key: string;
   match?: Product;
+  matchKind?: MatchKind;
+  repeated?: boolean;
   action: ImportAction;
 };
+
+const importInput =
+  "mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100";
 
 function normalizeProductPart(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -722,8 +734,8 @@ function inferCeatType(category: string, size: string, pattern = ""): TyreType {
   return "car";
 }
 
-function parseCeatPriceListLines(lines: string[]): Omit<CeatImportRow, "key" | "match" | "action">[] {
-  const rows: Omit<CeatImportRow, "key" | "match" | "action">[] = [];
+function parseCeatPriceListLines(lines: string[]): CeatBaseRow[] {
+  const rows: CeatBaseRow[] = [];
   let category = "";
   let construction: "tube_type" | "tubeless" = "tube_type";
   let effectiveDate = "";
@@ -794,20 +806,68 @@ function parseCeatPriceListLines(lines: string[]): Omit<CeatImportRow, "key" | "
   return rows;
 }
 
-function matchImportedProduct(row: Omit<CeatImportRow, "key" | "match" | "action">, products: Product[]): Product | undefined {
-  return products.find(p =>
-    normalizeProductPart(p.brand) === normalizeProductPart(row.brand) &&
-    normalizeProductPart(p.size) === normalizeProductPart(row.size) &&
-    p.type === row.type &&
-    (!(p as Product & { pattern?: string }).pattern || normalizeProductPart((p as Product & { pattern?: string }).pattern) === normalizeProductPart(row.pattern)) &&
-    (!(p as Product & { plyRating?: number }).plyRating || (p as Product & { plyRating?: number }).plyRating === row.plyRating)
-  );
-}
-
-function importedSku(row: CeatImportRow): string {
+function importedSku(row: Pick<CeatBaseRow, "size" | "brand" | "type" | "construction" | "plyRating" | "pattern">): string {
   const parts = [row.size, row.brand, row.type, row.construction, row.plyRating ?? "NA", row.pattern]
     .map(v => String(v).toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, ""));
   return parts.join("-").slice(0, 90);
+}
+
+function productConstruction(p: Product): "tube_type" | "tubeless" {
+  const c = (p as any).construction;
+  if (c === "tubeless" || c === "tube_type") return c;
+  if (/-TL$/i.test(String(p.sku ?? "")) || /tubeless/i.test(String(p.name ?? ""))) return "tubeless";
+  return "tube_type";
+}
+
+/**
+ * Find the catalogue product a price list row belongs to.
+ * exact    = same SKU, or same size, brand, type, construction and pattern
+ * possible = an older product with no pattern saved that looks like the same tyre
+ */
+function findImportMatch(
+  row: CeatBaseRow,
+  products: Product[]
+): { product: Product; kind: MatchKind } | null {
+  const sku = importedSku(row);
+  const bySku = products.find(p => p.sku === sku);
+  if (bySku) return { product: bySku, kind: "exact" };
+
+  const sameBase = products.filter(p =>
+    normalizeProductPart(p.brand) === normalizeProductPart(row.brand) &&
+    normalizeProductPart(p.size) === normalizeProductPart(row.size) &&
+    p.type === row.type &&
+    productConstruction(p) === row.construction
+  );
+
+  const pattern = normalizeProductPart(row.pattern);
+  const exact = sameBase.find(p => {
+    const known = normalizeProductPart((p as any).pattern);
+    if (!known || known !== pattern) return false;
+    const ply = (p as any).plyRating;
+    return !ply || !row.plyRating || ply === row.plyRating;
+  });
+  if (exact) return { product: exact, kind: "exact" };
+
+  const older = sameBase.filter(p => !normalizeProductPart((p as any).pattern));
+  if (older.length === 1) return { product: older[0], kind: "possible" };
+  return null;
+}
+
+function priceChanged(row: CeatImportRow): boolean {
+  if (!row.match) return false;
+  const oldPrice = Math.round(Number(row.match.unitPrice) || 0);
+  const oldNett = Math.round(Number((row.match as any).dealerNettPrice) || 0);
+  return oldPrice !== Math.round(row.dealerPrice) || oldNett !== Math.round(row.dealerNettPrice);
+}
+
+function rowStatus(row: CeatImportRow): "new" | "changed" | "same" | "possible" {
+  if (!row.match) return "new";
+  if (row.matchKind === "possible") return "possible";
+  return priceChanged(row) ? "changed" : "same";
+}
+
+function rs(n: number): string {
+  return `Rs ${Math.round(n).toLocaleString("en-LK")}`;
 }
 
 function CeatPdfImportModal({
@@ -818,6 +878,7 @@ function CeatPdfImportModal({
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [rows, setRows] = useState<CeatImportRow[]>([]);
+  const [filter, setFilter] = useState<RowFilter>("all");
   const [processing, setProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -825,7 +886,7 @@ function CeatPdfImportModal({
   const [imported, setImported] = useState<{ created: number; updated: number; skipped: number } | null>(null);
 
   async function handleFile(nextFile?: File) {
-    setError(""); setNotice(""); setRows([]); setImported(null);
+    setError(""); setNotice(""); setRows([]); setImported(null); setFilter("all");
     if (!nextFile) return;
     if (nextFile.type !== "application/pdf" && !nextFile.name.toLowerCase().endsWith(".pdf")) {
       setError("Choose a PDF price list."); return;
@@ -870,10 +931,32 @@ function CeatPdfImportModal({
       if (!extracted.length) {
         throw new Error("No product rows could be read. This PDF may be scanned or use an unsupported layout. Use a text-based PDF or add OCR support.");
       }
+
+      const seenSkus = new Set<string>();
       const nextRows: CeatImportRow[] = extracted.map((row, index) => {
-        const match = matchImportedProduct(row, products);
-        return { ...row, key: `${index}-${normalizeProductPart(row.size)}-${normalizeProductPart(row.pattern)}`, match, action: match ? "skip" : "add" };
+        const found = findImportMatch(row, products);
+        const sku = importedSku(row);
+        const repeated = seenSkus.has(sku);
+        seenSkus.add(sku);
+
+        let action: ImportAction = "add";
+        if (found) {
+          const draft = { ...row, key: "", match: found.product, matchKind: found.kind, action: "skip" as ImportAction };
+          // A price list that is already in the catalogue is updated only where the price moved
+          action = found.kind === "exact" && priceChanged(draft) ? "update" : "skip";
+        }
+        if (repeated) action = "skip";
+
+        return {
+          ...row,
+          key: `${index}-${normalizeProductPart(row.size)}-${normalizeProductPart(row.pattern)}`,
+          match: found?.product,
+          matchKind: found?.kind,
+          repeated,
+          action,
+        };
       });
+
       setRows(nextRows);
       const possibleSkipped = lines.filter(line => /BUTYL TUBE|FLAPS/i.test(line)).length;
       setNotice(`${pdf.numPages} pages scanned. ${nextRows.length} tyre rows extracted.${possibleSkipped ? ` ${possibleSkipped} tube/flap rows were excluded because the current catalogue is for tyres.` : ""}`);
@@ -888,12 +971,44 @@ function CeatPdfImportModal({
     setRows(current => current.map(row => row.key === key ? { ...row, ...changes } : row));
   }
 
+  function updateAllPriceChanges() {
+    setRows(current => current.map(row =>
+      row.match && row.matchKind === "exact" && !row.repeated && priceChanged(row)
+        ? { ...row, action: "update" }
+        : row
+    ));
+  }
+
+  function skipAllExisting() {
+    setRows(current => current.map(row => row.match ? { ...row, action: "skip" } : row));
+  }
+
   async function handleImport() {
     if (saving) return;
     const selected = rows.filter(row => row.action !== "skip");
     if (!selected.length) { setError("Choose at least one product to add or update."); return; }
     const invalid = selected.find(row => !row.size.trim() || !row.brand.trim() || !row.pattern.trim() || !Number.isFinite(row.dealerPrice) || row.dealerPrice <= 0 || !Number.isFinite(row.dealerNettPrice) || row.dealerNettPrice <= 0);
     if (invalid) { setError(`Check the size, brand, pattern and prices for ${invalid.size || "one product"}.`); return; }
+
+    // Two rows must never write to the same product or the same SKU
+    const updateTargets = new Set<string>();
+    const newSkus = new Set<string>();
+    for (const row of selected) {
+      if (row.action === "update" && row.match) {
+        if (updateTargets.has(row.match.id)) {
+          setError(`Two rows would update the same product (${row.match.name}). Skip one of them.`);
+          return;
+        }
+        updateTargets.add(row.match.id);
+      } else {
+        const sku = importedSku(row);
+        if (newSkus.has(sku) || products.some(p => p.sku === sku)) {
+          setError(`${row.size} ${row.pattern} already exists in the catalogue or twice in this import. Choose Update match or Skip.`);
+          return;
+        }
+        newSkus.add(sku);
+      }
+    }
 
     setSaving(true); setError("");
     let created = 0; let updated = 0;
@@ -944,6 +1059,22 @@ function CeatPdfImportModal({
   const updateCount = rows.filter(r => r.action === "update").length;
   const skipCount = rows.filter(r => r.action === "skip").length;
 
+  const counts = {
+    all: rows.length,
+    new: rows.filter(r => rowStatus(r) === "new").length,
+    changed: rows.filter(r => rowStatus(r) === "changed").length,
+    same: rows.filter(r => rowStatus(r) === "same").length,
+    possible: rows.filter(r => rowStatus(r) === "possible").length,
+  };
+  const visibleRows = rows.filter(r => filter === "all" || rowStatus(r) === filter);
+  const filterChips: { key: RowFilter; label: string }[] = [
+    { key: "all", label: "All" },
+    { key: "new", label: "New" },
+    { key: "changed", label: "Price changes" },
+    { key: "same", label: "No change" },
+    { key: "possible", label: "Possible match" },
+  ];
+
   return (
     <Modal
       title="Import CEAT price list"
@@ -971,13 +1102,13 @@ function CeatPdfImportModal({
           </label>
         )}
 
-        {processing && <div className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-3 text-sm text-blue-800"><Loader2 className="h-4 w-4 animate-spin"/> Reading PDF pages and extracting product rows…</div>}
+        {processing && <div className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-3 text-sm text-blue-800"><Loader2 className="h-4 w-4 animate-spin" /> Reading PDF pages and extracting product rows…</div>}
         {notice && !imported && <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">{notice}</p>}
         <FormError message={error} />
 
         {imported && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-            <div className="flex items-center gap-2 font-semibold text-emerald-900"><CheckCircle2 className="h-5 w-5"/> Import completed</div>
+            <div className="flex items-center gap-2 font-semibold text-emerald-900"><CheckCircle2 className="h-5 w-5" /> Import completed</div>
             <p className="mt-2 text-sm text-emerald-800">{imported.created} products added · {imported.updated} updated · {imported.skipped} skipped</p>
           </div>
         )}
@@ -985,65 +1116,116 @@ function CeatPdfImportModal({
         {rows.length > 0 && !imported && (
           <>
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-lg bg-gray-50 p-3"><p className="text-xl font-semibold tabular-nums">{addCount}</p><p className="text-xs text-gray-600">New</p></div>
+              <div className="rounded-lg bg-gray-50 p-3"><p className="text-xl font-semibold tabular-nums text-gray-900">{addCount}</p><p className="text-xs text-gray-600">New</p></div>
               <div className="rounded-lg bg-amber-50 p-3"><p className="text-xl font-semibold tabular-nums text-amber-800">{updateCount}</p><p className="text-xs text-amber-800">Update</p></div>
-              <div className="rounded-lg bg-gray-50 p-3"><p className="text-xl font-semibold tabular-nums">{skipCount}</p><p className="text-xs text-gray-600">Skipped</p></div>
+              <div className="rounded-lg bg-gray-50 p-3"><p className="text-xl font-semibold tabular-nums text-gray-900">{skipCount}</p><p className="text-xs text-gray-600">Skipped</p></div>
             </div>
-            <div className="max-h-[48vh] space-y-2 overflow-y-auto pr-1">
-              {rows.map(row => (
-                <div key={row.key} className="rounded-lg border border-gray-200 p-3">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="text-xs text-gray-600">Tyre size
-                          <input value={row.size} onChange={e => updateRow(row.key, { size: e.target.value })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
-                        </label>
-                        <label className="text-xs text-gray-600">Pattern
-                          <input value={row.pattern} onChange={e => updateRow(row.key, { pattern: e.target.value })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
-                        </label>
-                        <label className="text-xs text-gray-600">Brand
-                          <input value={row.brand} onChange={e => updateRow(row.key, { brand: e.target.value })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
-                        </label>
-                        <label className="text-xs text-gray-600">Vehicle type
-                          <select value={row.type} onChange={e => updateRow(row.key, { type: e.target.value as TyreType })} className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900">
-                            {TYRE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                          </select>
-                        </label>
-                        <label className="col-span-2 text-xs text-gray-600">CEAT PDF vehicle section
-                          <input value={row.supplierCategory} readOnly title="Original category heading extracted from the CEAT PDF" className="mt-1 h-9 w-full rounded-md border border-gray-200 bg-gray-50 px-2 text-sm text-gray-700" />
-                        </label>
-                        <label className="text-xs text-gray-600">Dealer price (Rs)
-                          <input type="number" min="1" value={row.dealerPrice} onChange={e => updateRow(row.key, { dealerPrice: Number(e.target.value) })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
-                        </label>
-                        <label className="text-xs text-gray-600">Dealer nett (Rs)
-                          <input type="number" min="1" value={row.dealerNettPrice} onChange={e => updateRow(row.key, { dealerNettPrice: Number(e.target.value) })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
-                        </label>
-                        <label className="text-xs text-gray-600">PR
-                          <input type="number" min="1" value={row.plyRating ?? ""} onChange={e => updateRow(row.key, { plyRating: e.target.value ? Number(e.target.value) : null })} className="mt-1 h-9 w-full rounded-md border border-gray-300 px-2 text-sm text-gray-900" />
-                        </label>
-                        <label className="text-xs text-gray-600">Construction
-                          <select value={row.construction} onChange={e => updateRow(row.key, { construction: e.target.value as "tube_type" | "tubeless" })} className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900">
-                            <option value="tube_type">Tube type</option><option value="tubeless">Tubeless</option>
-                          </select>
-                        </label>
-                      </div>
-                      {row.match && <p className="text-xs font-medium text-amber-700">Possible existing match: {row.match.name}</p>}
-                    </div>
-                    <select
-                      aria-label={`Import action for ${row.size} ${row.pattern}`}
-                      value={row.action}
-                      onChange={e => updateRow(row.key, { action: e.target.value as ImportAction })}
-                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm sm:w-36"
-                    >
-                      <option value="add">Add new</option>
-                      {row.match && <option value="update">Update match</option>}
-                      <option value="skip">Skip</option>
-                    </select>
-                  </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Filter rows">
+                {filterChips.filter(f => f.key === "all" || counts[f.key] > 0).map(f => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    aria-pressed={filter === f.key}
+                    onClick={() => setFilter(f.key)}
+                    className={chip(filter === f.key)}
+                  >
+                    {f.label} <span className="tabular-nums opacity-70">{counts[f.key]}</span>
+                  </button>
+                ))}
+              </div>
+              {counts.changed + counts.same + counts.possible > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {counts.changed > 0 && (
+                    <button type="button" onClick={updateAllPriceChanges} className={btnSmall}>
+                      Update all price changes ({counts.changed})
+                    </button>
+                  )}
+                  <button type="button" onClick={skipAllExisting} className={btnSmall}>
+                    Skip everything already in the catalogue
+                  </button>
                 </div>
-              ))}
+              )}
             </div>
-            <p className="text-xs text-gray-500">Dealer Price with VAT is saved as the catalogue unit price. Dealer Nett Price, PR, pattern, construction and supplier category are also retained. Existing matches are skipped by default; choose Update match only after checking the product.</p>
+
+            <div className="max-h-[48vh] space-y-2 overflow-y-auto pr-1">
+              {visibleRows.length === 0 && (
+                <p className="py-8 text-center text-sm text-gray-600">Nothing matches this filter.</p>
+              )}
+              {visibleRows.map(row => {
+                const status = rowStatus(row);
+                return (
+                  <div key={row.key} className={cn("rounded-lg border border-gray-200 p-3", row.action === "skip" && "opacity-70")}>
+                    <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      {status === "new" && <Badge variant="success">New</Badge>}
+                      {status === "changed" && <Badge variant="info">Price change</Badge>}
+                      {status === "same" && <Badge>No change</Badge>}
+                      {status === "possible" && <Badge variant="warning">Possible match</Badge>}
+                      {row.repeated && <Badge variant="danger">Repeated in the PDF</Badge>}
+                      {status === "changed" && row.match && (
+                        <span className="text-xs tabular-nums text-gray-600">
+                          {rs(Number(row.match.unitPrice) || 0)} to {rs(row.dealerPrice)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="text-xs text-gray-600">Tyre size
+                            <input value={row.size} onChange={e => updateRow(row.key, { size: e.target.value })} className={importInput} />
+                          </label>
+                          <label className="text-xs text-gray-600">Pattern
+                            <input value={row.pattern} onChange={e => updateRow(row.key, { pattern: e.target.value })} className={importInput} />
+                          </label>
+                          <label className="text-xs text-gray-600">Brand
+                            <input value={row.brand} onChange={e => updateRow(row.key, { brand: e.target.value })} className={importInput} />
+                          </label>
+                          <label className="text-xs text-gray-600">Vehicle type
+                            <select value={row.type} onChange={e => updateRow(row.key, { type: e.target.value as TyreType })} className={importInput}>
+                              {TYRE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                            </select>
+                          </label>
+                          <label className="col-span-2 text-xs text-gray-600">CEAT PDF vehicle section
+                            <input value={row.supplierCategory} readOnly title="Original category heading extracted from the CEAT PDF" className="mt-1 h-9 w-full rounded-md border border-gray-200 bg-gray-50 px-2 text-sm text-gray-700" />
+                          </label>
+                          <label className="text-xs text-gray-600">Dealer price (Rs)
+                            <input type="number" min="1" value={row.dealerPrice} onChange={e => updateRow(row.key, { dealerPrice: Number(e.target.value) })} className={importInput} />
+                          </label>
+                          <label className="text-xs text-gray-600">Dealer nett (Rs)
+                            <input type="number" min="1" value={row.dealerNettPrice} onChange={e => updateRow(row.key, { dealerNettPrice: Number(e.target.value) })} className={importInput} />
+                          </label>
+                          <label className="text-xs text-gray-600">PR
+                            <input type="number" min="1" value={row.plyRating ?? ""} onChange={e => updateRow(row.key, { plyRating: e.target.value ? Number(e.target.value) : null })} className={importInput} />
+                          </label>
+                          <label className="text-xs text-gray-600">Construction
+                            <select value={row.construction} onChange={e => updateRow(row.key, { construction: e.target.value as "tube_type" | "tubeless" })} className={importInput}>
+                              <option value="tube_type">Tube type</option><option value="tubeless">Tubeless</option>
+                            </select>
+                          </label>
+                        </div>
+                        {row.match && (
+                          <p className={cn("text-xs font-medium", status === "possible" ? "text-amber-700" : "text-gray-600")}>
+                            {status === "possible" ? "Possible existing match" : "Existing product"}: {row.match.name}
+                          </p>
+                        )}
+                      </div>
+                      <select
+                        aria-label={`Import action for ${row.size} ${row.pattern}`}
+                        value={row.action}
+                        onChange={e => updateRow(row.key, { action: e.target.value as ImportAction })}
+                        className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm text-gray-900 sm:w-36"
+                      >
+                        <option value="add">Add new</option>
+                        {row.match && <option value="update">Update match</option>}
+                        <option value="skip">Skip</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-xs text-gray-500">Dealer Price with VAT is saved as the catalogue unit price. Dealer Nett Price, PR, pattern, construction and supplier category are also retained. Products already in the catalogue are updated only when the price changed; check anything marked Possible match before choosing Update match.</p>
           </>
         )}
         <p className="text-xs text-gray-500">PDF text is extracted locally in this browser. Scanned/image-only PDFs need OCR and are not supported by this importer.</p>
@@ -1051,6 +1233,7 @@ function CeatPdfImportModal({
     </Modal>
   );
 }
+
 
 /* ------------------------------------------------------------------ */
 /* Add or edit a product                                               */
@@ -1473,31 +1656,33 @@ export default function InventoryPage() {
 
   async function handleBulkDeleteProducts() {
     if (!bulkDeleteRequest || bulkDeleting) return;
+    const ids = bulkDeleteRequest.ids;
+    const mode = bulkDeleteRequest.mode;
     setBulkDeleting(true);
     setBulkDeleteError("");
     try {
       // Keep each batch below Firestore's 500-write limit.
-      for (let start = 0; start < bulkDeleteRequest.ids.length; start += 400) {
+      for (let start = 0; start < ids.length; start += 400) {
         const batch = writeBatch(db);
-        bulkDeleteRequest.ids.slice(start, start + 400).forEach(id => {
-          batch.delete(doc(productsCol, id));
-        });
+        ids.slice(start, start + 400).forEach(id => batch.delete(doc(productsCol, id)));
         await batch.commit();
       }
-      const deletedProducts = products.filter(p => bulkDeleteRequest.ids.includes(p.id));
-      deletedProducts.forEach(p => {
-        logActivity("product.delete", { type: "product", id: p.id, label: p.name });
-      });
+      // One activity entry, not one per product
+      logActivity(
+        "product.delete",
+        { type: "product", label: mode === "all" ? "All products" : "Selected products" },
+        `${ids.length} products deleted`
+      );
       setSelectedProductIds(current => {
         const next = new Set(current);
-        bulkDeleteRequest.ids.forEach(id => next.delete(id));
+        ids.forEach(id => next.delete(id));
         return next;
       });
       setBulkDeleteRequest(null);
     } catch (err) {
       console.error("Bulk product deletion failed", err);
-      setBulkDeleteError("Some products could not be deleted. Check your connection and permissions, then try again.");
-      // Keep the confirmation open so the administrator can retry.
+      // Pass the error on so the confirmation dialog shows it and stays open
+      throw err;
     } finally {
       setBulkDeleting(false);
     }
@@ -1511,7 +1696,7 @@ export default function InventoryPage() {
       updatedAt: serverTimestamp(),
     });
   }
-  
+
 
   /* ---------------- derived ---------------- */
 
@@ -2021,15 +2206,15 @@ export default function InventoryPage() {
 
       {bulkDeleteRequest && (
         <>
-        {bulkDeleteError && <div role="alert" className="fixed bottom-4 left-4 right-4 z-[100] mx-auto max-w-md rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-lg">{bulkDeleteError}</div>}
-        <DeleteConfirmDialog
-          title={bulkDeleteRequest.mode === "all" ? "Delete all products?" : "Delete selected products?"}
-          description={bulkDeleteRequest.mode === "all"
-            ? `This will permanently delete all ${bulkDeleteRequest.ids.length} products in the catalogue, including products hidden by the current filters. Existing stock records are not deleted. This action cannot be undone.`
-            : `This will permanently delete ${bulkDeleteRequest.ids.length} selected products. This action cannot be undone.`}
-          onConfirm={handleBulkDeleteProducts}
-          onCancel={() => { if (!bulkDeleting) { setBulkDeleteRequest(null); setBulkDeleteError(""); } }}
-        />
+          {bulkDeleteError && <div role="alert" className="fixed bottom-4 left-4 right-4 z-[100] mx-auto max-w-md rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-lg">{bulkDeleteError}</div>}
+          <DeleteConfirmDialog
+            title={bulkDeleteRequest.mode === "all" ? "Delete all products?" : "Delete selected products?"}
+            description={bulkDeleteRequest.mode === "all"
+              ? `This will permanently delete all ${bulkDeleteRequest.ids.length} products in the catalogue, including products hidden by the current filters. Existing stock records are not deleted. This action cannot be undone.`
+              : `This will permanently delete ${bulkDeleteRequest.ids.length} selected products. This action cannot be undone.`}
+            onConfirm={handleBulkDeleteProducts}
+            onCancel={() => { if (!bulkDeleting) { setBulkDeleteRequest(null); setBulkDeleteError(""); } }}
+          />
         </>
       )}
 
