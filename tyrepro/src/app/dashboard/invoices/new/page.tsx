@@ -24,7 +24,9 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { triggerAlerts } from "@/lib/triggerAlerts";
 import type { Invoice } from "@/types";
-import {logActivity} from "@/lib/activityClient";
+import { logActivity } from "@/lib/activityClient";
+import { SearchSelect } from "@/components/ui/SearchSelect";
+import type { SearchOption } from "@/components/ui/SearchSelect";
 
 /* ------------------------------------------------------------------ */
 /* Types and constants                                                 */
@@ -42,10 +44,10 @@ type Method = "cash" | "card" | "cheque" | "pending";
 type Term = "" | "15" | "30" | "45" | "60" | "custom";
 
 const METHODS: { value: Method; label: string; desc: string; icon: React.ElementType }[] = [
-  { value: "cash",    label: "Cash",    desc: "Paid now",             icon: Banknote   },
-  { value: "card",    label: "Card",    desc: "Debit or credit card", icon: CreditCard },
-  { value: "cheque",  label: "Cheque",  desc: "Post-dated cheque",    icon: Landmark   },
-  { value: "pending", label: "Pending", desc: "Collect payment later", icon: Clock     },
+  { value: "cash", label: "Cash", desc: "Paid now", icon: Banknote },
+  { value: "card", label: "Card", desc: "Debit or credit card", icon: CreditCard },
+  { value: "cheque", label: "Cheque", desc: "Post-dated cheque", icon: Landmark },
+  { value: "pending", label: "Pending", desc: "Collect payment later", icon: Clock },
 ];
 
 const CHEQUE_TERMS = [15, 30, 45, 60];
@@ -101,6 +103,11 @@ async function nextInvoiceNo(): Promise<string> {
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
+const TYPE_LABEL: Record<string, string> = {
+  bike: "Bike", three_wheeler: "3-Wheeler", car: "Car", suv: "SUV / Jeep", van: "Van",
+  truck: "Truck / Lorry", bus: "Bus", tractor: "Tractor", radial: "Radial",
+};
+
 export default function NewInvoicePage() {
   const router = useRouter();
   const { appUser } = useAuth();
@@ -133,22 +140,41 @@ export default function NewInvoicePage() {
 
   const shopOptions = useMemo(
     () =>
-      shops.map(s => ({
+      shops.map((s): SearchOption => ({
         value: s.id,
         label: s.name,
         hint: [s.ownerName, s.city].filter(Boolean).join(" · ") || undefined,
+        keywords: [s.ownerName, s.city, (s as any).phone].filter(Boolean).join(" "),
       })),
     [shops]
   );
 
+  // The first stock record of each tyre, the same one the invoice takes stock from
+  const stockByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of stock) {
+      if (!map.has(s.productId)) map.set(s.productId, Number(s.qty) || 0);
+    }
+    return map;
+  }, [stock]);
+
   const productOptions = useMemo(
     () =>
-      products.map(p => ({
-        value: p.id,
-        label: p.name,
-        hint: `${p.sku} · Rs ${p.unitPrice?.toLocaleString()}`,
-      })),
-    [products]
+      products.map((p): SearchOption => {
+        const avail = stockByProduct.get(p.id) ?? 0;
+        const type = TYPE_LABEL[p.type] ?? p.type;
+        return {
+          value: p.id,
+          label: p.name,
+          hint: [p.sku, type].filter(Boolean).join(" · "),
+          meta: `Rs ${Number(p.unitPrice || 0).toLocaleString("en-LK")}`,
+          note: avail <= 0 ? "Out of stock" : `${avail} in stock`,
+          noteTone: avail <= 0 ? "out" : avail <= 5 ? "low" : "ok",
+          keywords: [p.size, (p as any).pattern, p.brand, type].filter(Boolean).join(" "),
+          rank: avail > 0 ? 0 : 1,
+        };
+      }),
+    [products, stockByProduct]
   );
 
   useEffect(() => {
