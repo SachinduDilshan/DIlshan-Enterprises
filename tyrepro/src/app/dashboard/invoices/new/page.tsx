@@ -412,12 +412,13 @@ export default function NewInvoicePage() {
 
         {/* 1. Customer */}
         <Panel title="1. Customer" description="Which shop is buying">
-          <Dropdown
+          <SearchSelect
             label="Shop *"
             value={shopId}
             onChange={v => { setShopId(v); setError(""); }}
             options={shopOptions}
-            placeholder="Select a shop..."
+            placeholder="Search shop name, owner or town..."
+            emptyText="No shops match your search"
           />
 
           {selectedShop && (
